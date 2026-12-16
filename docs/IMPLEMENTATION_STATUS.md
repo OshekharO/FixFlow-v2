@@ -1,11 +1,14 @@
 # Implementation Status
 
-**Phase:** 2 — Authentication, sessions, tenancy & RBAC
-**Status:** Implemented locally (backend `8db1732`, frontend Gate F commit).
-Live Neon evidence for migration `0001` and the storage round-trip remains
-blocked only by this sandbox's DNS (see Blocked below); auth/tenancy behavior
-is verified with real Better Auth against the memory adapter plus PGlite
-embedded-PostgreSQL atomicity tests. Email delivery is deliberately not
+**Phase:** 2 — Authentication, sessions, tenancy & RBAC (+ Phase 2.1 hardening)
+**Status:** Implemented locally (backend `8db1732`, frontend `09aa444`,
+Phase 2.1 commits pending). Migration `0001` is applied to live Neon `main`
+and baselined in `drizzle.__drizzle_migrations` (Gate B); atomicity/
+isolation proven on a disposable real-Neon branch (Gate C/G). Auth runtime
+verified in workerd (Gate A) and real-browser flows pass against the smoke
+Worker + Vite dev proxy with no API interception (Gate J). The live storage
+byte round-trip and `db:ping` remain blocked only by this sandbox's DNS
+(see Blocked). Nothing is deployed. Email delivery is deliberately not
 configured in Phase 2 (ADR-0014).
 **Date:** 2026-12-16
 
@@ -69,7 +72,10 @@ configured in Phase 2 (ADR-0014).
       `platform_role`, `deactivated_at`) and tenancy tables
       (`organizations`, `organization_settings`, `organization_memberships`,
       `audit_logs`); migration `0001_colossal_rocket_raccoon.sql` generated
-      (9 tables total) — **not yet applied to live Neon** (sandbox DNS)
+      (9 tables total) — applied to live Neon `main` in Phase 2.1 Gate B via
+      Neon MCP (backup branch `br-wild-mouse-bed3xo9n` taken first) and
+      baselined in `drizzle.__drizzle_migrations`, so `db:migrate` from a
+      DNS-capable environment is a no-op
 - [x] API: Better Auth factory (Drizzle prod / memory test) with top-level
       audit `databaseHooks`; dev/capturing mailers behind a port;
       `requireAuth` / `tenantContext` (`x-organization-id`) /
@@ -96,6 +102,61 @@ configured in Phase 2 (ADR-0014).
       non-runtime risk (not shipped in the Worker bundle); audit-fix
       downgrade to `drizzle-kit@0.18.1` rejected as a regression
 
+### Phase 2.1 (security verification & hardening)
+
+Evidence taxonomy: **implemented** = code merged locally; **tested locally**
+= memory adapter / PGlite / jsdom; **tested real DB** = disposable Neon
+branch via MCP; **tested Workers** = workerd local (`wrangler dev`);
+**tested deployed** = none (no deploy has occurred); **blocked** = sandbox
+DNS; **requires-config** = production email/CPU plan.
+
+- [x] Gate A (tested Workers): committed smoke harness
+      `apps/api/scripts/auth-smoke/` runs the real `createApp` + Better Auth
+      in workerd. Register 200 (267 ms wall), sign-out revokes server-side
+      (`/me` → 401), wrong password 401 generic, tampered cookie 401,
+      untrusted origin 403. Dry-run bundle ships the `node:crypto` scrypt
+      variant (0 noble fallback occurrences) — Workers Free 10 ms CPU is
+      still at risk (requires-config: Paid plan or Neon Managed fallback;
+      do not weaken hashing).
+- [x] Gate B (tested real DB): migration `0001` applied to live Neon `main`
+      via MCP after a backup branch; 9 tables / 19 indexes / 8 FKs / 4
+      uniques / 3 enums verified; Drizzle history baselined.
+- [x] Gate C/G (tested real DB): on disposable branch
+      `br-purple-cherry-betqp470`, production CTE shapes proven atomic —
+      org+owner+settings+audit in one statement; ghost-user FK violation
+      (23503) rolled back all rows; last-owner guard demoted 0 rows;
+      cross-tenant update 0 rows; duplicate membership 23505. RLS inventory:
+      0 policies, `relrowsecurity=false` on all 9 tables (ADR-0015 as
+      designed; app-level scoping is the boundary).
+- [x] Gate I: failed sign-ins now audited as `auth.login_failed` (actor
+      null, metadata `{status}` only — no email/password/token persisted);
+      best-effort write with fixed-event failure log.
+- [x] Gates D–K tests (`apps/api/test/security-phase21.test.ts`, 9 tests):
+      expired session rejected; production cookie flags
+      (`HttpOnly; Secure; SameSite=None; Max-Age=604800; Path=/`); unknown-
+      email reset is generic 200 with zero mailer calls; reset rate-limit
+      429 + `retry-after`; verification completion flips `emailVerified`;
+      foreign member/audit access 404 with no cross-tenant audit leakage;
+      FM rename 403 / technician members 403; role demotion takes effect
+      immediately on the same cookie.
+- [x] Gate J (tested Workers + real browser): `apps/web/e2e/integration-auth.spec.ts`
+      via `playwright.integration.config.ts` (self-hosted Vite dev + smoke
+      Worker, no interception) — register→create-org→organization page and
+      logout→login gate both pass (2/2). Found and fixed a real sign-out
+      hang (`removeQueries` + blanket `invalidateQueries` stranded the UI
+      signed-in after a 200 server sign-out); regression covered in jsdom
+      (`App.test.tsx`) and by the integration spec.
+- [x] Counts after 2.1: API 54, web 10, shared 2, db 1 (67 total);
+      format/lint/typecheck/build exit 0; viewport Playwright 6/6;
+      integration Playwright 2/2. `npm audit`: same 4 accepted moderate
+      dev-only `esbuild` entries, no new findings.
+- [~] Gate L (blocked): live storage PUT/GET/HEAD/DELETE round-trip and
+  `db:ping` cannot complete from this sandbox (DNS `ENOTFOUND`).
+  Bucket `fixflow-attachments` verified private + empty via MCP;
+  signer/memory behavior covered by unit tests. Re-run
+  `npm run storage:live-test` and `npm run db:ping` from a DNS-capable
+  environment before claiming live storage evidence.
+
 ## Blocked (environment, not code)
 
 1. **Sandbox DNS cannot resolve Neon hosts.** Node returns `ENOTFOUND` for
@@ -103,15 +164,14 @@ configured in Phase 2 (ADR-0014).
    host (`br-muddy-lab-…storage.c-9.us-east-2.aws.neon.tech`) despite
    `nslookup 8.8.8.8` resolving and `dns.setServers(['8.8.8.8'])`;
    `example.com`/`console.neon.tech` work. Consequences:
-   - `npm run db:ping` and `drizzle-kit migrate` from this environment
-     cannot reach Neon (migration `0000` applied via MCP; **`0001` generated
-     but not yet applied/tested against live Neon** — PGlite proves embedded
-     PostgreSQL behavior, not Neon connectivity/auth).
+   - `npm run db:ping` from this environment cannot reach Neon
+     (migration `0000`/`0001` both applied via MCP and baselined;
+     PGlite proves embedded-PostgreSQL behavior, MCP proves live schema).
    - `npm run storage:live-test` (signed PUT → HEAD → unsigned-GET
      rejection → presigned GET → DELETE) cannot complete here.
    - Wrangler `/ready` here reports `database: error` /
      `storage: configured`, not a live `ok`.
-     **Action needed:** run `db:ping`, `db:migrate`, and `storage:live-test`
+     **Action needed:** run `db:ping` and `storage:live-test`
      from a DNS-capable machine (or Workers runtime) and record `ok` evidence.
 2. **Workers Free 10 ms CPU vs Better Auth password hashing** is unverified
    until a real deploy; watch for Error 1102 (ADR-0014 fallback: Neon Auth).
@@ -142,8 +202,8 @@ anywhere; future nav items are disabled.
 
 ## Next step — Phase 3 prerequisites
 
-1. From a DNS-capable environment: `db:ping`, `db:migrate` (applies `0001`),
-   `storage:live-test` → record live evidence above.
+1. From a DNS-capable environment: `db:ping`, `storage:live-test` → record
+   live evidence (`db:migrate` is a no-op; `0001` already applied/baselined).
 2. Deploy smoke: Better Auth sign-in under Workers Free CPU limits.
 3. Phase 3: app frame/dashboard shell on top of the existing `AppShell`,
    session/me + org switcher (done), custom-role tables if scheduled.
@@ -151,6 +211,9 @@ anywhere; future nav items are disabled.
 **Phase 2 completion statement:** Authentication, server-side sessions,
 organization onboarding/tenancy, permission-based RBAC, audit logging, and
 the protected frontend flows are implemented and tested locally (memory
-adapter + PGlite + mocked-fetch UI tests); the only outstanding evidence is
-live Neon application of migration `0001`, live storage round-trip, and
-Workers CPU behavior — all explicitly blocked/recorded above.
+adapter + PGlite + jsdom + workerd smoke + real-browser integration), with
+migration `0001` applied to live Neon and atomicity/isolation proven on a
+disposable real-Neon branch; the only outstanding evidence is the live
+storage round-trip, `db:ping` from a DNS-capable host, and Workers CPU
+behavior on a real deploy — all explicitly blocked/recorded above. Phase
+2.1 is therefore **not** claimed fully verified for deployed guarantees.

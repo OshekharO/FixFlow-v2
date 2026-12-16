@@ -2,6 +2,27 @@
 
 Format: newest first. Phase-level entries; commit-level detail lives in git history.
 
+## Phase 2.1 — Backend-auth security verification & hardening (2026-12-16)
+
+- Gate A: workerd smoke harness (`apps/api/scripts/auth-smoke/`) exercises
+  the real app + Better Auth — server-side sign-out revocation, generic
+  login failure, tampered-cookie 401, untrusted-origin 403 confirmed.
+- Gate B: migration `0001` applied to live Neon `main` via MCP (backup
+  branch first) and baselined in `drizzle.__drizzle_migrations`.
+- Gate C/G: production CTE atomicity + last-owner guard + cross-tenant
+  isolation proven on a disposable real-Neon branch; RLS inventory matches
+  ADR-0015 (0 policies, row security off on all 9 tables).
+- Gate I: failed sign-ins audited (`auth.login_failed`, status only).
+- Tests: `security-phase21.test.ts` (9) — expired session, production cookie
+  flags, generic reset, reset rate-limit, verification completion,
+  cross-tenant 404s, RBAC denials, immediate role-demotion effect.
+- Gate J: real-browser integration spec (`integration-auth.spec.ts`,
+  self-hosted servers, no interception) passes 2/2; fixed a sign-out hang
+  in `session.tsx`/`AppShell.tsx` found by that run.
+- Counts: API 54, web 10, shared 2, db 1; viewports 6/6; audit unchanged
+  (4 accepted moderate dev-only `esbuild` entries). Live storage
+  round-trip + `db:ping` still DNS-blocked in sandbox (see status doc).
+
 ## Phase 2 — Authentication, sessions, tenancy & RBAC (2026-12-16)
 
 - Decisions: ADR-0014 self-hosted Better Auth on Workers (Drizzle adapter,
@@ -11,7 +32,7 @@ Format: newest first. Phase-level entries; commit-level detail lives in git hist
 - Shared: permission catalog/role templates, identity + tenant/audit Zod
   schemas, `auth_not_configured` error code.
 - DB: Better Auth tables + FixFlow extensions and tenancy/audit tables;
-  migration `0001` generated (live application pending DNS-capable run).
+  migration `0001` generated (applied live in Phase 2.1 Gate B).
 - API: auth factory with audit hooks, mailer port (dev transport only),
   auth/tenant/permission middleware, origin guard, rate limiting;
   `/me`, organizations create/list/switch, tenant members/roles/
