@@ -19,6 +19,8 @@ import { techniciansRoutes, workOrdersRoutes } from './routes/work-orders.js';
 import { locationsRoutes } from './routes/locations.js';
 import { assetsRoutes } from './routes/assets.js';
 import { preventiveMaintenanceRoutes } from './routes/preventive-maintenance.js';
+import { automationRulesRoutes } from './routes/automation-rules.js';
+import { notificationsRoutes } from './routes/notifications.js';
 import { createAuth, type AuthInstance } from './services/auth.js';
 import { DevMailer, type AuthMailer } from './services/mailer.js';
 import { createDrizzleIdentityStore, type IdentityStore } from './services/identity/store.js';
@@ -33,6 +35,9 @@ import {
   createDrizzlePreventiveMaintenanceStore,
   type PreventiveMaintenanceStore,
 } from './services/preventive-maintenance/store.js';
+import { createDrizzleAutomationRulesStore } from './services/automation/store.js';
+import { createAutomationEngine } from './services/automation/engine.js';
+import { createDrizzleNotificationsStore } from './services/notifications/store.js';
 import packageJson from '../package.json' with { type: 'json' };
 
 const APP_VERSION: string = packageJson.version;
@@ -68,6 +73,9 @@ export function defaultDeps(
     | 'getLocationsStore'
     | 'getAssetsStore'
     | 'getPreventiveMaintenanceStore'
+    | 'getAutomationRulesStore'
+    | 'getNotificationsStore'
+    | 'getAutomationEngine'
   >
 > {
   const getStore = (env: AppEnv['Bindings']): IdentityStore | null => {
@@ -102,6 +110,22 @@ export function defaultDeps(
     return createDrizzlePreventiveMaintenanceStore(dbForUrl(env.DATABASE_URL));
   };
 
+  const getAutomationRulesStore = (env: AppEnv['Bindings']) => {
+    if (!env.DATABASE_URL) return null;
+    return createDrizzleAutomationRulesStore(dbForUrl(env.DATABASE_URL));
+  };
+
+  const getNotificationsStore = (env: AppEnv['Bindings']) => {
+    if (!env.DATABASE_URL) return null;
+    return createDrizzleNotificationsStore(dbForUrl(env.DATABASE_URL));
+  };
+
+  const getAutomationEngine = (env: AppEnv['Bindings']) => {
+    if (!env.DATABASE_URL) return null;
+    const rulesStore = createDrizzleAutomationRulesStore(dbForUrl(env.DATABASE_URL));
+    return createAutomationEngine(rulesStore);
+  };
+
   const getAuth = async (c: { env: AppEnv['Bindings'] }): Promise<AuthInstance> => {
     const env = c.env;
     if (!env.DATABASE_URL) {
@@ -129,6 +153,9 @@ export function defaultDeps(
     getLocationsStore,
     getAssetsStore,
     getPreventiveMaintenanceStore,
+    getAutomationRulesStore,
+    getNotificationsStore,
+    getAutomationEngine,
   };
 }
 
@@ -143,6 +170,9 @@ export function createApp(deps: AppDeps = {}) {
     getAssetsStore: deps.getAssetsStore ?? prod.getAssetsStore,
     getPreventiveMaintenanceStore:
       deps.getPreventiveMaintenanceStore ?? prod.getPreventiveMaintenanceStore,
+    getAutomationRulesStore: deps.getAutomationRulesStore ?? prod.getAutomationRulesStore,
+    getNotificationsStore: deps.getNotificationsStore ?? prod.getNotificationsStore,
+    getAutomationEngine: deps.getAutomationEngine ?? prod.getAutomationEngine,
     resolveUserId: deps.resolveUserId,
     rateLimits: deps.rateLimits,
     now: deps.now,
@@ -220,6 +250,8 @@ export function createApp(deps: AppDeps = {}) {
   app.route('/api/v1/locations', locationsRoutes(resolved));
   app.route('/api/v1/assets', assetsRoutes(resolved));
   app.route('/api/v1/preventive-maintenance', preventiveMaintenanceRoutes(resolved));
+  app.route('/api/v1/automation/rules', automationRulesRoutes(resolved));
+  app.route('/api/v1/notifications', notificationsRoutes(resolved));
   app.route('/api/v1/dev/storage', devStorageRoutes());
 
   app.notFound((c) => c.json(failureBody('not_found', 'Route not found', c.get('requestId')), 404));
