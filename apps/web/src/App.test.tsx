@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
@@ -59,17 +60,22 @@ const tenantBody = {
 };
 
 function mockApi({ authed = true }: { authed?: boolean } = {}) {
+  let signedIn = authed;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/v1/auth/sign-out')) {
+        signedIn = false;
+        return jsonResponse({});
+      }
       if (url.includes('/api/v1/me')) {
-        return authed
+        return signedIn
           ? jsonResponse(meBody)
           : jsonResponse({ error: { code: 'unauthenticated', message: 'Sign in required' } }, 401);
       }
       if (url.includes('/api/v1/organization')) {
-        return authed
+        return signedIn
           ? jsonResponse(tenantBody)
           : jsonResponse({ error: { code: 'unauthenticated', message: 'Sign in required' } }, 401);
       }
@@ -153,6 +159,14 @@ describe('App shell', () => {
   it('redirects unauthenticated visitors from / to the login page', async () => {
     mockApi({ authed: false });
     renderApp();
+    expect(await screen.findByRole('heading', { name: /sign in to fixflow/i })).toBeInTheDocument();
+  });
+
+  it('signing out returns to the login page (Phase 2.1 browser regression)', async () => {
+    mockApi();
+    renderApp();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /sign out/i }));
     expect(await screen.findByRole('heading', { name: /sign in to fixflow/i })).toBeInTheDocument();
   });
 });

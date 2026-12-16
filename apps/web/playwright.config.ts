@@ -8,6 +8,9 @@ import { defineConfig } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './e2e',
+  // Integration spec (integration-auth.spec.ts) runs against live dev
+  // servers via playwright.integration.config.ts — never in this run.
+  testMatch: 'viewports.spec.ts',
   timeout: 60_000,
   use: {
     baseURL: 'http://localhost:4173',

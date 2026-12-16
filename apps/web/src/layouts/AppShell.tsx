@@ -145,7 +145,9 @@ function UserArea() {
         variant="ghost"
         size="sm"
         onClick={() => {
-          void signOut().then(() => navigate('/login', { replace: true }));
+          void signOut()
+            .catch(() => undefined)
+            .finally(() => navigate('/login', { replace: true }));
         }}
       >
         <LogOut aria-hidden />

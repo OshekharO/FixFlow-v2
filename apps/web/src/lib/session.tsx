@@ -110,9 +110,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     } finally {
       setStoredOrgId(null);
       storeOrgId(null);
-      queryClient.removeQueries({ queryKey: ['me'] });
-      queryClient.removeQueries({ queryKey: ['tenant'] });
-      await queryClient.invalidateQueries();
+      // Settle /me to anonymous directly instead of removing + invalidating
+      // everything: removeQueries() on the active observer can leave the
+      // awaited invalidation pending forever, stranding the UI signed-in
+      // after a successful server sign-out (found in Phase 2.1 browser E2E).
+      queryClient.setQueryData(['me'], null);
+      await queryClient.invalidateQueries({ queryKey: ['me'] });
+      queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'me' });
     }
   }, [queryClient]);
 
