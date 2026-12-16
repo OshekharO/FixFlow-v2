@@ -2,6 +2,7 @@ import { and, count, desc, eq, ilike } from 'drizzle-orm';
 import { SQL, sql } from 'drizzle-orm';
 import type { FixFlowDb } from '@fixflow/db';
 import { assets, maintenanceCategories, maintenanceSchedules, slaPolicies } from '@fixflow/db';
+import { computeNextDueAt } from '@fixflow/shared';
 import type { PMCadence } from '@fixflow/shared';
 
 /**
@@ -500,19 +501,26 @@ export function createDrizzlePreventiveMaintenanceStore(db: FixFlowDb): Preventi
 
     async generateOccurrence(args) {
       const now = new Date();
+      if (!args.actor.membershipId) {
+        throw new Error('membership_id_required');
+      }
       const schedule = await getOne(args.organizationId, args.scheduleId);
       if (!schedule) return { result: 'not_found' };
       if (schedule.nextDueAt > now) return { result: 'not_due' };
-      const nextDueAt = computeNextDueAt({
-        cadence: schedule.cadence,
-        intervalDays: schedule.intervalDays,
-      });
+      // Compute the next due date from the previous due date (schedule.nextDueAt)
+      // as the anchor, using calendar-aware math (shared lifecycle), not fixed
+      // days from now. This prevents schedule drift when generation is delayed.
+      const nextDueAt = computeNextDueAt(
+        schedule.cadence,
+        schedule.intervalDays,
+        schedule.nextDueAt,
+      );
       const rows = rowsOf(
         await db.execute(sql`
           WITH updated AS (
             UPDATE maintenance_schedules s
             SET last_generated_at = now(),
-                next_due_at = ${nextDueAt}::timestamptz,
+                next_due_at = ${nextDueAt.toISOString()}::timestamptz,
                 version = s.version + 1,
                 updated_at = now()
             WHERE s.id = ${args.scheduleId}
@@ -520,21 +528,41 @@ export function createDrizzlePreventiveMaintenanceStore(db: FixFlowDb): Preventi
               AND s.version = ${args.expectedVersion}
               AND s.is_active = true
               AND s.next_due_at <= ${now.toISOString()}::timestamptz
-            RETURNING s.id, s.next_due_at
+            RETURNING s.id, s.asset_id
+          ),
+          new_request AS (
+            INSERT INTO maintenance_requests
+              (id, organization_id, number, requester_membership_id,
+               category, title, description, priority, status, version, created_at, updated_at)
+            SELECT gen_random_uuid(), ${args.organizationId},
+                   'REQ-' || lpad(coalesce((SELECT max(CAST(substring(number from 5) AS integer)) FROM maintenance_requests WHERE organization_id = ${args.organizationId}), 0) + 1, 6, '0'),
+                   ${args.actor.membershipId}::uuid,
+                   'general'::request_category,
+                   COALESCE(${args.workOrderTitle ?? null}, (SELECT name FROM maintenance_schedules WHERE id = ${args.scheduleId})),
+                   'Preventive maintenance occurrence generated from schedule.',
+                   'medium'::request_priority, 'submitted'::request_status, 1, now(), now()
+            FROM updated
+            RETURNING id
           ),
           inserted_work_order AS (
             INSERT INTO work_orders
-              (id, organization_id, number, requester_membership_id, created_by_membership_id,
+              (id, organization_id, number, request_id, asset_id,
+               maintenance_schedule_id, source,
+               requester_membership_id, created_by_membership_id,
                title, description, category, priority, status, version, created_at, updated_at)
             SELECT gen_random_uuid(), ${args.organizationId},
                    'WO-' || lpad(coalesce((SELECT max(CAST(substring(number from 4) AS integer)) FROM work_orders WHERE organization_id = ${args.organizationId}), 0) + 1, 6, '0'),
-                   ${args.actor.membershipId ?? '00000000-0000-0000-0000-00000000-0000'}::uuid,
-                   ${args.actor.membershipId ?? '00000000-0000-0000-00000000-0000'}::uuid,
+                   nr.id,
+                   u.asset_id,
+                   ${args.scheduleId}::uuid,
+                   'preventive_maintenance',
+                   ${args.actor.membershipId}::uuid,
+                   ${args.actor.membershipId}::uuid,
                    COALESCE(${args.workOrderTitle ?? null}, (SELECT name FROM maintenance_schedules WHERE id = ${args.scheduleId})),
                    'Preventive maintenance occurrence generated from schedule.',
                    'general'::request_category, 'medium'::request_priority,
                    'open'::work_order_status, 1, now(), now()
-            FROM updated
+            FROM updated u, new_request nr
             RETURNING id, number
           ),
           audit AS (
@@ -993,19 +1021,4 @@ export function createDrizzlePreventiveMaintenanceStore(db: FixFlowDb): Preventi
       };
     },
   };
-}
-
-function computeNextDueAt(args: { cadence: PMCadence; intervalDays: number | null }): string {
-  const intervals: Record<PMCadence, number> = {
-    weekly: 7,
-    monthly: 30,
-    quarterly: 90,
-    yearly: 365,
-    custom_days: 0,
-  };
-  const base = intervals[args.cadence];
-  const days = args.cadence === 'custom_days' ? (args.intervalDays ?? 0) : base;
-  const result = new Date();
-  result.setUTCDate(result.getUTCDate() + days);
-  return result.toISOString();
 }

@@ -8,6 +8,9 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { assets } from './assets.js';
+import { locations } from './locations.js';
+import { maintenanceSchedules } from './preventive-maintenance.js';
 import { organizations, organizationMemberships } from './tenancy.js';
 import {
   commentVisibilityEnum,
@@ -49,6 +52,17 @@ export const workOrders = pgTable(
     requestId: uuid('request_id')
       .notNull()
       .references(() => maintenanceRequests.id, { onDelete: 'restrict' }),
+    assetId: uuid('asset_id').references(() => assets.id, {
+      onDelete: 'set null',
+    }),
+    locationId: uuid('location_id').references(() => locations.id, {
+      onDelete: 'set null',
+    }),
+    maintenanceScheduleId: uuid('maintenance_schedule_id').references(
+      () => maintenanceSchedules.id,
+      { onDelete: 'set null' },
+    ),
+    source: text('source'),
     requesterMembershipId: uuid('requester_membership_id')
       .notNull()
       .references(() => organizationMemberships.id, { onDelete: 'restrict' }),
@@ -86,6 +100,13 @@ export const workOrders = pgTable(
     ),
     index('work_orders_org_assignee_idx').on(table.organizationId, table.assigneeMembershipId),
     index('work_orders_org_requester_idx').on(table.organizationId, table.requesterMembershipId),
+    index('work_orders_org_asset_idx').on(table.organizationId, table.assetId),
+    index('work_orders_org_location_idx').on(table.organizationId, table.locationId),
+    index('work_orders_org_maintenance_schedule_idx').on(
+      table.organizationId,
+      table.maintenanceScheduleId,
+    ),
+    index('work_orders_org_source_idx').on(table.organizationId, table.source),
   ],
 );
 

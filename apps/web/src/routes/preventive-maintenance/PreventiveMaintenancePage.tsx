@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, CircleAlert, Plus, ShieldAlert } from 'lucide-react';
+import { CalendarClock, CircleAlert, Plus, ShieldAlert, Zap } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
   PERMISSIONS,
+  generateOccurrenceResponseSchema,
   maintenanceCategoryListResponseSchema,
+  slaPolicyListResponseSchema,
   type MaintenanceCategoryResponse,
   pmCadenceSchema,
   preventiveMaintenanceListResponseSchema,
-  slaPolicyListResponseSchema,
   type PMCadence,
   type PreventiveMaintenanceResponse,
   type SlaPolicyResponse,
@@ -18,7 +19,7 @@ import { PageHeader } from '@/components/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input, selectClassName } from '@/components/ui/input';
-import { fetchData } from '@/lib/api';
+import { fetchData, mutateData } from '@/lib/api';
 import { ROUTES } from '@/lib/routes';
 import { useSession } from '@/lib/session';
 
@@ -42,6 +43,7 @@ export default function PreventiveMaintenancePage() {
   );
 
   const canManage = hasPermission(PERMISSIONS.schedulesManage);
+  const canGenerate = canManage && hasPermission(PERMISSIONS.workOrdersCreate);
 
   const hasActiveFilters = cadenceFilter !== 'all' || search.trim() !== '';
 
@@ -61,6 +63,39 @@ export default function PreventiveMaintenancePage() {
     },
     enabled: Boolean(currentOrgId) && canManage,
   });
+
+  const [generating, setGenerating] = useState<Set<string>>(new Set());
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const isGenerating = (scheduleId: string) => generating.has(scheduleId);
+
+  const handleGenerate = async (schedule: PreventiveMaintenanceResponse) => {
+    setErrorMessage(null);
+    setGenerating((prev) => new Set([...prev, schedule.id]));
+    try {
+      await mutateData(
+        `/api/v1/preventive-maintenance/${schedule.id}/generate`,
+        generateOccurrenceResponseSchema,
+        {
+          method: 'POST',
+          body: { expectedVersion: schedule.version },
+          organizationId: currentOrgId ?? undefined,
+        },
+      );
+      await schedulesQuery.refetch();
+      setErrorMessage(null);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Failed to generate occurrence. Please retry.',
+      );
+    } finally {
+      setGenerating((prev) => {
+        const next = new Set(prev);
+        next.delete(schedule.id);
+        return next;
+      });
+    }
+  };
 
   const categoriesQuery = useQuery({
     queryKey: ['pm-categories', currentOrgId],
@@ -196,6 +231,11 @@ export default function PreventiveMaintenancePage() {
           hasActiveFilters={hasActiveFilters}
           showingFrom={showingFrom}
           showingTo={showingTo}
+          canGenerate={canGenerate}
+          onGenerate={handleGenerate}
+          isGenerating={isGenerating}
+          errorMessage={errorMessage}
+          onErrorClear={() => setErrorMessage(null)}
         />
       ) : activeTab === 'categories' ? (
         <CategoryList
@@ -228,6 +268,11 @@ function ScheduleList({
   hasActiveFilters,
   showingFrom,
   showingTo,
+  canGenerate,
+  onGenerate,
+  isGenerating,
+  errorMessage,
+  onErrorClear,
 }: {
   data: { items: PreventiveMaintenanceResponse[]; total: number } | null;
   isPending: boolean;
@@ -242,10 +287,33 @@ function ScheduleList({
   hasActiveFilters: boolean;
   showingFrom: number;
   showingTo: number;
+  canGenerate: boolean;
+  onGenerate: (schedule: PreventiveMaintenanceResponse) => void;
+  isGenerating: (scheduleId: string) => boolean;
+  errorMessage: string | null;
+  onErrorClear: () => void;
 }) {
   const PAGE_SIZE = 20;
+  const now = new Date();
   return (
     <>
+      {errorMessage && (
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-red-800 text-sm">
+            <CircleAlert size={16} strokeWidth={1.5} />
+            <span>{errorMessage}</span>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={onErrorClear}
+              aria-label="Dismiss error"
+            >
+              Dismiss
+            </Button>
+          </div>
+        </div>
+      )}
       <form
         className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[1fr_200px_200px]"
         role="search"
@@ -333,36 +401,64 @@ function ScheduleList({
             className="min-w-0 divide-y divide-border border-y border-border"
             aria-label="Preventive maintenance schedules"
           >
-            {data.items.map((schedule) => (
-              <li key={schedule.id}>
-                <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 py-3 hover:text-primary">
-                  <Badge tone="info">{CADENCE_LABELS[schedule.cadence]}</Badge>
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                    {schedule.name}
-                  </span>
-                  {schedule.assetName && (
-                    <span className="text-xs text-text-muted">{schedule.assetName}</span>
-                  )}
-                  {schedule.categoryName && (
-                    <span className="text-xs text-text-muted">{schedule.categoryName}</span>
-                  )}
-                  {schedule.slaPolicyName && (
-                    <span className="text-xs text-text-muted">SLA: {schedule.slaPolicyName}</span>
-                  )}
-                </div>
-                <p className="min-w-0 truncate pb-3 text-xs text-text-muted">
-                  Next due:{' '}
-                  {schedule.nextDueAt
-                    ? new Date(schedule.nextDueAt).toLocaleDateString()
-                    : 'Not scheduled'}{' '}
-                  · Last generated:{' '}
-                  {schedule.lastGeneratedAt
-                    ? new Date(schedule.lastGeneratedAt).toLocaleDateString()
-                    : 'Never'}{' '}
-                  · {schedule.isActive ? 'Active' : 'Inactive'}
-                </p>
-              </li>
-            ))}
+            {data.items.map((schedule) => {
+              const isDue = schedule.nextDueAt ? new Date(schedule.nextDueAt) <= now : false;
+              const canGenerateNow = canGenerate && schedule.isActive && isDue;
+              return (
+                <li key={schedule.id}>
+                  <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 py-3 hover:text-primary">
+                    <Badge tone="info">{CADENCE_LABELS[schedule.cadence]}</Badge>
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                      {schedule.name}
+                    </span>
+                    {schedule.assetName && (
+                      <span className="text-xs text-text-muted">{schedule.assetName}</span>
+                    )}
+                    {schedule.categoryName && (
+                      <span className="text-xs text-text-muted">{schedule.categoryName}</span>
+                    )}
+                    {schedule.slaPolicyName && (
+                      <span className="text-xs text-text-muted">SLA: {schedule.slaPolicyName}</span>
+                    )}
+                    {canGenerate ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={!canGenerateNow || isGenerating(schedule.id)}
+                        onClick={() => onGenerate(schedule)}
+                      >
+                        {isGenerating(schedule.id) ? (
+                          <>
+                            <Zap size={14} strokeWidth={1.5} className="animate-spin" />
+                            Generating…
+                          </>
+                        ) : canGenerateNow ? (
+                          'Generate'
+                        ) : !schedule.isActive ? (
+                          'Inactive'
+                        ) : !isDue ? (
+                          'Not due'
+                        ) : (
+                          'Generate'
+                        )}
+                      </Button>
+                    ) : null}
+                  </div>
+                  <p className="min-w-0 truncate pb-3 text-xs text-text-muted">
+                    Next due:{' '}
+                    {schedule.nextDueAt
+                      ? new Date(schedule.nextDueAt).toLocaleDateString()
+                      : 'Not scheduled'}{' '}
+                    · Last generated:{' '}
+                    {schedule.lastGeneratedAt
+                      ? new Date(schedule.lastGeneratedAt).toLocaleDateString()
+                      : 'Never'}{' '}
+                    · {schedule.isActive ? 'Active' : 'Inactive'}
+                  </p>
+                </li>
+              );
+            })}
           </ul>
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-text-secondary" aria-live="polite">

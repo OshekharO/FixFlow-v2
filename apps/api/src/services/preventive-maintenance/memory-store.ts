@@ -1,3 +1,4 @@
+import { computeNextDueAt } from '@fixflow/shared';
 import type {
   MaintenanceCategoryView,
   PmActor,
@@ -161,8 +162,15 @@ export class MemoryPreventiveMaintenanceStore implements PreventiveMaintenanceSt
   async deleteSchedule(organizationId: string, scheduleId: string): Promise<PmMutationResult> {
     const existing = this.scheduleOwned(organizationId, scheduleId);
     if (!existing) return { result: 'not_found' };
-    this.schedules.delete(scheduleId);
-    return { result: 'updated', schedule: existing };
+    const now = new Date();
+    const updated: PreventiveMaintenanceView = {
+      ...existing,
+      isActive: false,
+      version: existing.version + 1,
+      updatedAt: now,
+    };
+    this.schedules.set(scheduleId, updated);
+    return { result: 'updated', schedule: updated };
   }
 
   async generateOccurrence(
@@ -177,11 +185,13 @@ export class MemoryPreventiveMaintenanceStore implements PreventiveMaintenanceSt
     const existing = this.scheduleOwned(organizationId, scheduleId);
     if (!existing) return { result: 'not_found' };
     if (existing.version !== expectedVersion) return { result: 'version_conflict' };
-    // Memory store: always treat as due (simplified for tests).
     const now = new Date();
+    if (existing.nextDueAt > now) return { result: 'not_due' };
+    const nextDueAt = computeNextDueAt(existing.cadence, existing.intervalDays, existing.nextDueAt);
     this.schedules.set(scheduleId, {
       ...existing,
       lastGeneratedAt: now,
+      nextDueAt,
       version: existing.version + 1,
       updatedAt: now,
     });

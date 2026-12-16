@@ -29,6 +29,20 @@
       "when": 1797407061775,
       "tag": "0003_illegal_lilith",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797490380000,
+      "tag": "0004_locations_assets_preventive_maintenance",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797490390000,
+      "tag": "0005_work_order_source_columns",
+      "breakpoints": true
     }
   ]
 }

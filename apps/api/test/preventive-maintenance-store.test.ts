@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryPreventiveMaintenanceStore } from '../src/services/preventive-maintenance/memory-store.js';
+import { computeNextDueAt } from '@fixflow/shared';
 import type {
   MaintenanceCategoryView,
   PmActor,
@@ -130,7 +131,9 @@ describe('MemoryPreventiveMaintenanceStore', () => {
     expect(result.result).toBe('updated');
 
     const found = await store.getSchedule(ORG_ID, created.schedule.id);
-    expect(found).toBeNull();
+    expect(found).not.toBeNull();
+    expect(found!.isActive).toBe(false);
+    expect(found!.version).toBe(2);
   });
 
   it('listSchedules filters by cadence', async () => {
@@ -426,5 +429,199 @@ describe('MemoryPreventiveMaintenanceStore', () => {
     expect(orgA.total).toBe(1);
     expect(orgB.total).toBe(1);
     expect(orgB.items[0]!.name).toBe('Org B Schedule');
+  });
+
+  it('generateOccurrence returns not_due when nextDueAt is in the future', async () => {
+    const store = new MemoryPreventiveMaintenanceStore();
+    const future = new Date('2026-12-31T00:00:00.000Z');
+    const created = await store.createSchedule({
+      organizationId: ORG_ID,
+      assetId: ASSET_ID,
+      name: 'Future Schedule',
+      cadence: 'monthly',
+      intervalDays: 30,
+      nextDueAt: future,
+      categoryId: null,
+      slaPolicyId: null,
+      actor: ACTOR,
+    });
+
+    const result = await store.generateOccurrence({
+      organizationId: ORG_ID,
+      scheduleId: created.schedule.id,
+      expectedVersion: 1,
+      actor: ACTOR,
+    });
+
+    expect(result.result).toBe('not_due');
+  });
+
+  it('generateOccurrence generates when nextDueAt is in the past and advances nextDueAt', async () => {
+    const store = new MemoryPreventiveMaintenanceStore();
+    const past = new Date('2026-01-01T00:00:00.000Z');
+    const created = await store.createSchedule({
+      organizationId: ORG_ID,
+      assetId: ASSET_ID,
+      name: 'Past Due Schedule',
+      cadence: 'monthly',
+      intervalDays: 30,
+      nextDueAt: past,
+      categoryId: null,
+      slaPolicyId: null,
+      actor: ACTOR,
+    });
+
+    const result = await store.generateOccurrence({
+      organizationId: ORG_ID,
+      scheduleId: created.schedule.id,
+      expectedVersion: 1,
+      actor: ACTOR,
+    });
+
+    expect(result.result).toBe('generated');
+    if (result.result !== 'generated') throw new Error('unreachable');
+    expect(result.workOrderId).toBeDefined();
+    expect(result.workOrderNumber).toMatch(/^WO-/);
+
+    const updated = await store.getSchedule(ORG_ID, created.schedule.id);
+    expect(updated).not.toBeNull();
+    if (updated) {
+      expect(updated.lastGeneratedAt).not.toBeNull();
+      expect(updated.version).toBe(2);
+      // Monthly cadence: next due should be ~1 month after the previous due date
+      expect(updated.nextDueAt.getUTCMonth()).toBe(1); // February
+      expect(updated.nextDueAt.getUTCFullYear()).toBe(2026);
+    }
+  });
+
+  it('generateOccurrence returns version_conflict on wrong expectedVersion', async () => {
+    const store = new MemoryPreventiveMaintenanceStore();
+    const created = await store.createSchedule({
+      organizationId: ORG_ID,
+      assetId: ASSET_ID,
+      name: 'Version Conflict',
+      cadence: 'weekly',
+      intervalDays: 7,
+      nextDueAt: NOW,
+      categoryId: null,
+      slaPolicyId: null,
+      actor: ACTOR,
+    });
+
+    const result = await store.generateOccurrence({
+      organizationId: ORG_ID,
+      scheduleId: created.schedule.id,
+      expectedVersion: 99,
+      actor: ACTOR,
+    });
+
+    expect(result.result).toBe('version_conflict');
+  });
+
+  it('deleteSchedule soft-deletes (isActive=false) instead of removing', async () => {
+    const store = new MemoryPreventiveMaintenanceStore();
+    const created = await store.createSchedule({
+      organizationId: ORG_ID,
+      assetId: ASSET_ID,
+      name: 'To Soft-Delete',
+      cadence: 'weekly',
+      intervalDays: 7,
+      nextDueAt: NOW,
+      categoryId: null,
+      slaPolicyId: null,
+      actor: ACTOR,
+    });
+
+    const result = await store.deleteSchedule(ORG_ID, created.schedule.id);
+    expect(result.result).toBe('updated');
+
+    const found = await store.getSchedule(ORG_ID, created.schedule.id);
+    expect(found).not.toBeNull();
+    if (found) {
+      expect(found.isActive).toBe(false);
+      expect(found.version).toBe(2);
+    }
+  });
+
+  it('listSchedules excludes soft-deleted schedules? No - it includes all (memory store behavior)', async () => {
+    const store = new MemoryPreventiveMaintenanceStore();
+    await store.createSchedule({
+      organizationId: ORG_ID,
+      assetId: ASSET_ID,
+      name: 'Active',
+      cadence: 'weekly',
+      intervalDays: 7,
+      nextDueAt: NOW,
+      categoryId: null,
+      slaPolicyId: null,
+      actor: ACTOR,
+    });
+    const toDelete = await store.createSchedule({
+      organizationId: ORG_ID,
+      assetId: ASSET_ID,
+      name: 'To Delete',
+      cadence: 'weekly',
+      intervalDays: 7,
+      nextDueAt: NOW,
+      categoryId: null,
+      slaPolicyId: null,
+      actor: ACTOR,
+    });
+    await store.deleteSchedule(ORG_ID, toDelete.schedule.id);
+
+    const listed = await store.listSchedules({
+      organizationId: ORG_ID,
+      filters: baseFilters(),
+      limit: 20,
+      offset: 0,
+    });
+    // Memory store lists all schedules including soft-deleted ones (unlike Drizzle which filters by is_active)
+    expect(listed.total).toBe(2);
+  });
+
+  describe('computeNextDueAt (shared lifecycle)', () => {
+    it('weekly adds 7 days', () => {
+      const anchor = new Date('2026-01-01T00:00:00.000Z');
+      const result = computeNextDueAt('weekly', null, anchor);
+      expect(result.getUTCDate()).toBe(8);
+      expect(result.getUTCMonth()).toBe(0); // January
+    });
+
+    it('monthly adds 1 calendar month (not 30 fixed days)', () => {
+      const anchor = new Date('2026-01-15T00:00:00.000Z');
+      const result = computeNextDueAt('monthly', null, anchor);
+      expect(result.getUTCDate()).toBe(15);
+      expect(result.getUTCMonth()).toBe(1); // February
+      expect(result.getUTCFullYear()).toBe(2026);
+    });
+
+    it('quarterly adds 3 calendar months', () => {
+      const anchor = new Date('2026-01-15T00:00:00.000Z');
+      const result = computeNextDueAt('quarterly', null, anchor);
+      expect(result.getUTCDate()).toBe(15);
+      expect(result.getUTCMonth()).toBe(3); // April
+      expect(result.getUTCFullYear()).toBe(2026);
+    });
+
+    it('yearly adds 1 calendar year', () => {
+      const anchor = new Date('2026-01-15T00:00:00.000Z');
+      const result = computeNextDueAt('yearly', null, anchor);
+      expect(result.getUTCDate()).toBe(15);
+      expect(result.getUTCMonth()).toBe(0); // January
+      expect(result.getUTCFullYear()).toBe(2027);
+    });
+
+    it('custom_days adds intervalDays', () => {
+      const anchor = new Date('2026-01-01T00:00:00.000Z');
+      const result = computeNextDueAt('custom_days', 14, anchor);
+      expect(result.getUTCDate()).toBe(15);
+    });
+
+    it('custom_days throws without intervalDays', () => {
+      const anchor = new Date('2026-01-01T00:00:00.000Z');
+      expect(() => computeNextDueAt('custom_days', null, anchor)).toThrow(
+        'interval_days is required for custom_days cadence',
+      );
+    });
   });
 });
