@@ -15,6 +15,13 @@
       "when": 1797399108736,
       "tag": "0001_colossal_rocket_raccoon",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797405443133,
+      "tag": "0002_fearless_omega_sentinel",
+      "breakpoints": true
     }
   ]
 }
