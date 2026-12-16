@@ -1,0 +1,169 @@
+# Role & Permission Model
+
+## Principles
+
+1. **Permissions, not role names, gate endpoints.** Routes declare a
+   required permission (`resource.action`); middleware checks the caller's
+   effective permissions = union over roles granted to their organization
+   membership (`role_permissions`). Role names are seed data and UI labels.
+2. **Tenancy before permission:** tenant middleware resolves the caller's
+   membership in the target organization first; permission checks happen
+   inside that tenant scope. Super Admin is the only cross-tenant bypass,
+   and every Super Admin action inside an org is audit-logged.
+3. **Least privilege defaults:** seeded roles carry the minimum set below;
+   Org Admins can create custom roles without code changes.
+4. **Delegation boundaries:** an Org Admin cannot grant permissions they do
+   not themselves hold (except via platform-seeded templates reviewed in
+   Phase 2), and cannot modify Super Admin/system roles.
+
+## Roles
+
+| Role | Scope | Purpose |
+|---|---|---|
+| `super_admin` | Platform (system role, `organization_id NULL`) | Org management, platform config/analytics, oversight |
+| `org_admin` | Organization | Org configuration, users/roles, locations/assets, oversight, reports |
+| `facility_manager` | Organization | Triage/approval, work orders, assignment, SLA monitoring |
+| `technician` | Organization | Assigned work execution, evidence, labor/materials |
+| `requester` | Organization | Submit/track requests, verify completion |
+
+A membership may hold multiple roles (e.g. technician + requester).
+Technician operational access additionally requires an active assignment
+(row-level rule in handlers, not just permission): a technician can view/
+comment/update only work orders assigned to them (plus org-wide read of
+their own profile/history).
+
+## Permission catalog (v1)
+
+Naming: `resource.action`. Wildcards are **not** used; grants are explicit.
+
+**Platform**
+- `platform.organizations.manage` — create/suspend/archive organizations
+- `platform.config.manage` — platform-wide configuration
+- `platform.analytics.view` — cross-org analytics
+- `platform.audit.view` — platform audit log
+
+**Organization**
+- `organization.settings.manage` — org settings (incl. storage limits)
+- `organization.members.manage` — invite/suspend members
+- `organization.roles.manage` — create/edit custom roles, grant within boundaries
+- `organization.audit.view` — org audit log
+
+**Locations & assets**
+- `locations.manage` — CRUD locations
+- `assets.manage` — CRUD assets & categories
+- `assets.view` — read assets/locations (broadly granted)
+
+**Requests**
+- `requests.create` — submit requests (incl. drafts)
+- `requests.view` — view requests (org-wide when granted; requesters get
+  own-only via row rule)
+- `requests.update` — edit own draft/submitted request fields
+- `requests.review` — triage: approve/reject/return, set category/priority
+- `requests.cancel` — cancel (own, or any with `requests.review`)
+- `requests.comment` — public/internal commenting per visibility rules
+- `requests.verify` — verify completion + feedback (requester of that request)
+- `attachments.upload`, `attachments.download` — file access (still
+  authorized per entity + tenant in handler)
+
+**Work orders**
+- `work_orders.create` — create standalone WO; `work_orders.convert` —
+  convert approved request to WO
+- `work_orders.view` — view work orders (technicians: assigned only)
+- `work_orders.update` — edit title/schedule/status transitions as allowed
+- `work_orders.assign` — assign/reassign technicians
+- `work_orders.complete` — submit completion + resolution evidence
+- `work_orders.verify` — verify WO completion
+- `work_orders.labor.record`, `work_orders.materials.record`
+
+**Technicians**
+- `technicians.manage` — profiles, skills, availability
+- `technicians.view` — profiles/workload (managers/admins)
+
+**Automation & SLA**
+- `sla_policies.manage`
+- `automation.rules.manage`
+- `automation.rules.test` — dry-run a rule against a sample request
+
+**Notifications & analytics**
+- `notifications.view` — own notifications (any authenticated member)
+- `analytics.view` — dashboards/reports (org-scoped aggregates)
+- `analytics.export` — CSV/report exports
+
+**Preventive maintenance**
+- `schedules.manage` — maintenance schedules CRUD
+
+## Permission matrix (seeded roles)
+
+✓ = granted · — = not granted · (own) = row-level restriction applies in
+addition to the permission.
+
+| Permission | Super Admin | Org Admin | Facility Mgr | Technician | Requester |
+|---|---|---|---|---|---|
+| platform.organizations.manage | ✓ | — | — | — | — |
+| platform.config.manage | ✓ | — | — | — | — |
+| platform.analytics.view | ✓ | — | — | — | — |
+| platform.audit.view | ✓ | — | — | — | — |
+| organization.settings.manage | ✓* | ✓ | — | — | — |
+| organization.members.manage | ✓* | ✓ | — | — | — |
+| organization.roles.manage | ✓* | ✓ | — | — | — |
+| organization.audit.view | ✓* | ✓ | — | — | — |
+| locations.manage | ✓* | ✓ | — | — | — |
+| assets.manage | ✓* | ✓ | ✓ | — | — |
+| assets.view | ✓ | ✓ | ✓ | ✓ | ✓ |
+| requests.create | — | ✓ | ✓ | ✓ | ✓ |
+| requests.view | ✓* | ✓ | ✓ | (assigned WO's request) | (own) |
+| requests.update | — | ✓ | ✓ | — | (own draft/submitted) |
+| requests.review | — | ✓ | ✓ | — | — |
+| requests.cancel | — | ✓ | ✓ | — | (own, pre-approval) |
+| requests.comment | — | ✓ | ✓ | (assigned) | (own) |
+| requests.verify | — | ✓ | ✓† | — | (own) |
+| attachments.upload | — | ✓ | ✓ | ✓ (assigned WO) | ✓ (own request) |
+| attachments.download | ✓* | ✓ | ✓ | (assigned) | (own) |
+| work_orders.create | — | ✓ | ✓ | — | — |
+| work_orders.convert | — | ✓ | ✓ | — | — |
+| work_orders.view | ✓* | ✓ | ✓ | (assigned) | (linked request's WO, read) |
+| work_orders.update | — | ✓ | ✓ | (assigned, progress fields) | — |
+| work_orders.assign | — | ✓ | ✓ | — | — |
+| work_orders.complete | — | ✓ | ✓ | (assigned) | — |
+| work_orders.verify | — | ✓ | ✓ | — | (own request's WO) |
+| work_orders.labor.record | — | ✓ | ✓ | (own records) | — |
+| work_orders.materials.record | — | ✓ | ✓ | (assigned WO) | — |
+| technicians.manage | — | ✓ | — | (own profile read) | — |
+| technicians.view | ✓* | ✓ | ✓ | — | — |
+| sla_policies.manage | — | ✓ | — | — | — |
+| automation.rules.manage / .test | — | ✓ | — | — | — |
+| schedules.manage | — | ✓ | ✓ | — | — |
+| notifications.view | ✓ | ✓ | ✓ | ✓ | ✓ |
+| analytics.view | ✓ | ✓ | ✓ | (own performance) | — |
+| analytics.export | ✓ | ✓ | ✓ | — | — |
+
+\* Super Admin acts inside an organization only by explicitly selecting it;
+the action is audit-logged with `actor` = super admin. Super Admin does not
+hold operational permissions (review/assign/complete) by default — platform
+oversight ≠ doing the work. † Facility Manager verification is a fallback
+when the requester is unavailable; the requester is the primary verifier.
+
+## Ownership rules (enforced in handlers, tested in Phase 2/4/5)
+
+- Requester: reads/edits/comments/uploads only own requests; verifies only
+  own completed requests.
+- Technician: reads/updates/comments/labor/materials/evidence only on work
+  orders with an active assignment to them (or their historical assignments
+  read-only after reassignment — Phase 5 decides exact read window).
+- Internal comments (`visibility=internal`) are never returned to
+  requesters/technicians lacking `requests.review`/`work_orders.update`
+  respectively; serialization filters by permission.
+- Membership suspension immediately revokes access (checked per request
+  against live DB state, not cached in the session alone).
+
+## Implementation notes
+
+- Permission keys are constants in `packages/shared` (`PERMISSIONS`),
+  seeded into `permissions`/`role_permissions` by migration/seed script.
+- Effective-permission resolution: single query per request (membership →
+  roles → permissions), cached in request context only (no cross-request
+  cache in v1 — correctness over micro-optimization on free tier).
+- Custom roles: Org Admin creates role → grants subset of catalog →
+  assigns to memberships. System roles cannot be deleted; editing them is
+  allowed only for Super Admin (Phase 2 implements seed + admin UI in
+  Phase 3/10 scope).

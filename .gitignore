@@ -1,0 +1,28 @@
+# Dependencies & builds
+node_modules/
+dist/
+build/
+.wrangler/
+.dev.vars
+*.tsbuildinfo
+
+# Environment & secrets (never commit credentials; .env.example is the template)
+.env
+.env.*
+!.env.example
+
+# Logs & coverage
+*.log
+coverage/
+playwright-report/
+test-results/
+
+# OS / editor noise
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Drizzle local scratch (migrations in packages/db/drizzle ARE committed)
+*.local.sql
+dump.sql
