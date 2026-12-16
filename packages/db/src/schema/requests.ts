@@ -81,6 +81,8 @@ export const maintenanceRequests = pgTable(
       onDelete: 'set null',
     }),
     slaDueAt: timestamp('sla_due_at', { withTimezone: true }),
+    slaState: text('sla_state').notNull().default('on_track'),
+    firstResponseAt: timestamp('first_response_at', { withTimezone: true }),
     prioritySource: text('priority_source'),
     requestedDueAt: timestamp('requested_due_at', { withTimezone: true }),
     source: text('source'),
@@ -109,6 +111,7 @@ export const maintenanceRequests = pgTable(
     ),
     index('maintenance_requests_org_location_idx').on(table.organizationId, table.locationId),
     index('maintenance_requests_org_asset_idx').on(table.organizationId, table.assetId),
+    index('maintenance_requests_org_sla_state_idx').on(table.organizationId, table.slaState),
   ],
 );
 

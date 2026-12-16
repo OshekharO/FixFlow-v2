@@ -81,6 +81,7 @@ export const workOrders = pgTable(
     version: integer('version').notNull().default(1),
     dueDate: timestamp('due_date', { withTimezone: true }),
     slaDueAt: timestamp('sla_due_at', { withTimezone: true }),
+    slaState: text('sla_state').notNull().default('on_track'),
     startedAt: timestamp('started_at', { withTimezone: true }),
     completionSubmittedAt: timestamp('completion_submitted_at', { withTimezone: true }),
     verifiedAt: timestamp('verified_at', { withTimezone: true }),
@@ -108,6 +109,7 @@ export const workOrders = pgTable(
       table.maintenanceScheduleId,
     ),
     index('work_orders_org_source_idx').on(table.organizationId, table.source),
+    index('work_orders_org_sla_state_idx').on(table.organizationId, table.slaState),
   ],
 );
 

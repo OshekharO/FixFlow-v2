@@ -238,7 +238,10 @@ export function detectSlaBreach(
       : null;
 
   const responseBreached =
-    responseDeadlineMs != null && now > responseDeadlineMs && request.status !== 'verified_closed';
+    responseDeadlineMs != null &&
+    now > responseDeadlineMs &&
+    request.status !== 'verified_closed' &&
+    request.firstResponseAt == null; // response not yet made: response SLA still open
   const resolutionBreached =
     resolutionDeadlineMs != null &&
     now > resolutionDeadlineMs &&

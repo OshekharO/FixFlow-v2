@@ -254,6 +254,8 @@ export interface RuleSubjectRequest {
   readonly source: string | null;
   readonly slaPolicyId: string | null;
   readonly slaDueAt: string | null;
+  readonly slaState: string;
+  readonly firstResponseAt: string | null;
   readonly requestedDueAt: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -274,6 +276,7 @@ export interface RuleSubjectWorkOrder {
   readonly assigneeMembershipId: string | null;
   readonly requesterMembershipId: string;
   readonly dueDate: string | null;
+  readonly slaState: string;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

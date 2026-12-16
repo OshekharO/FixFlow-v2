@@ -35,6 +35,31 @@ export const workOrderCountsResponseSchema = z.object({
 export type WorkOrderCountsResponse = z.infer<typeof workOrderCountsResponseSchema>;
 
 /**
+ * Phase 7 SLA metrics for the dashboard overview.
+ * Counts are per-organization and reflect durable `sla_state` values.
+ */
+export const slaMetricsResponseSchema = z.object({
+  breached: z.number().int().nonnegative(),
+  escalated: z.number().int().nonnegative(),
+  atRisk: z.number().int().nonnegative(),
+  resolved: z.number().int().nonnegative(),
+});
+export type SlaMetricsResponse = z.infer<typeof slaMetricsResponseSchema>;
+
+/**
+ * Phase 7 notification metrics for the dashboard overview.
+ * `unread` counts unread notifications for the caller; `total` counts all
+ * notifications in the organization visible to the caller.
+ */
+export const notificationMetricsResponseSchema = z.object({
+  unread: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+  slaBreaches: z.number().int().nonnegative(),
+  slaEscalations: z.number().int().nonnegative(),
+});
+export type NotificationMetricsResponse = z.infer<typeof notificationMetricsResponseSchema>;
+
+/**
  * Phase 3 dashboard overview (GET /dashboard/overview).
  *
  * `memberCount` / `recentActivity` are `null` (never fabricated or zeroed)
@@ -44,6 +69,10 @@ export type WorkOrderCountsResponse = z.infer<typeof workOrderCountsResponseSche
  * `requests.view` and `workOrderCounts` (Phase 5) requires
  * `work_orders.view`; each is null without its permission and counts
  * only the caller's visible rows.
+ *
+ * Phase 7: `slaMetrics` and `notificationMetrics` require
+ * `sla_policies.view` / `notifications.view` respectively and are null
+ * without the permission.
  */
 export const dashboardOverviewResponseSchema = z.object({
   organization: organizationResponseSchema,
@@ -53,6 +82,8 @@ export const dashboardOverviewResponseSchema = z.object({
   recentActivity: z.array(auditLogResponseSchema).nullable(),
   requestCounts: requestCountsResponseSchema.nullable(),
   workOrderCounts: workOrderCountsResponseSchema.nullable(),
+  slaMetrics: slaMetricsResponseSchema.nullable(),
+  notificationMetrics: notificationMetricsResponseSchema.nullable(),
 });
 
 export type DashboardOverviewResponse = z.infer<typeof dashboardOverviewResponseSchema>;

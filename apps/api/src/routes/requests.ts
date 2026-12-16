@@ -160,7 +160,12 @@ async function persistRuleActions(
   c: Context<AppEnv>,
   tenant: { organization: { id: string }; membership: { id: string } | null },
   request: MaintenanceRequestView,
-  actor: { userId: string; membershipId: string | null; name: string | null; ipAddress?: string | null },
+  actor: {
+    userId: string;
+    membershipId: string | null;
+    name: string | null;
+    ipAddress?: string | null;
+  },
   evalResult: EngineEvaluateResult,
 ): Promise<void> {
   const notificationsStore = deps.getNotificationsStore?.(c.env);
@@ -216,7 +221,9 @@ async function persistRuleActions(
         recipientMembershipId: recipient.id,
         type: 'sla.escalated',
         title: `Escalation to ${action.toRole}`,
-        body: action.reason ?? `Request ${request.number ?? request.id} was escalated to ${action.toRole}.`,
+        body:
+          action.reason ??
+          `Request ${request.number ?? request.id} was escalated to ${action.toRole}.`,
         entityType: 'maintenance_request',
         entityId: request.id,
         actor: baseActor,
@@ -311,6 +318,8 @@ export function requestsRoutes(deps: AppDeps) {
         source: null,
         slaPolicyId: null,
         slaDueAt: null,
+        slaState: 'on_track',
+        firstResponseAt: null,
         requestedDueAt: null,
         createdAt: created.createdAt.toISOString(),
         updatedAt: created.updatedAt.toISOString(),
@@ -348,14 +357,7 @@ export function requestsRoutes(deps: AppDeps) {
           });
           // Return the updated view if triage changed something.
           if (updated.result === 'updated') {
-            await persistRuleActions(
-              deps,
-              c,
-              tenant,
-              updated.request,
-              actor,
-              evalResult,
-            );
+            await persistRuleActions(deps, c, tenant, updated.request, actor, evalResult);
             return c.json(
               successBody(maintenanceRequestToJson(updated.request), c.get('requestId')),
               201,
