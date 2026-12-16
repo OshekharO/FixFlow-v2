@@ -154,6 +154,14 @@ function mockApi({
             memberCount: null,
             recentActivity: null,
             requestCounts: { open: 0, awaitingReview: 0, inProgress: 0, resolved: 0 },
+            workOrderCounts: {
+              open: 0,
+              inProgress: 0,
+              onHold: 0,
+              pendingVerification: 0,
+              unassigned: 0,
+              mine: 0,
+            },
           },
         }
       : {
@@ -165,6 +173,16 @@ function mockApi({
             memberCount: effectivePermissions.includes('organization.members.read') ? 2 : null,
             requestCounts: effectivePermissions.includes('requests.view')
               ? { open: 3, awaitingReview: 1, inProgress: 1, resolved: 1 }
+              : null,
+            workOrderCounts: effectivePermissions.includes('work_orders.view')
+              ? {
+                  open: 2,
+                  inProgress: 1,
+                  onHold: 0,
+                  pendingVerification: 1,
+                  unassigned: 1,
+                  mine: 0,
+                }
               : null,
             recentActivity: effectivePermissions.includes('organization.audit.view')
               ? [

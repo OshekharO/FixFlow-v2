@@ -53,7 +53,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         to: ROUTES.workOrders,
         icon: Hammer,
         anyOf: [PERMISSIONS.workOrdersView],
-        phase: 'Phase 5',
       },
     ],
   },
@@ -65,7 +64,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         to: ROUTES.technicians,
         icon: Users,
         anyOf: [PERMISSIONS.techniciansView],
-        phase: 'Phase 5',
       },
       {
         label: 'Assets & Locations',

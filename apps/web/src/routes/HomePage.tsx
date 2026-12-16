@@ -5,6 +5,7 @@ import {
   CalendarDays,
   CircleAlert,
   ClipboardList,
+  Hammer,
   History,
   Users,
 } from 'lucide-react';
@@ -65,6 +66,31 @@ function RequestCountCard({ label, value, hint }: { label: string; value: number
   );
 }
 
+function WorkOrderCountCard({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: number;
+  hint: string;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Hammer className="size-4 text-primary" aria-hidden />
+          {label}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-1">
+        <p className="text-lg font-semibold">{value}</p>
+        <p className="text-sm text-text-muted">{hint}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
 function ServiceStatus() {
   return (
     <section aria-label="Service status" className="flex min-w-0 flex-col gap-4">
@@ -84,7 +110,8 @@ function ServiceStatus() {
 /**
  * Dashboard overview. Every number shown comes from persisted records
  * via GET /dashboard/overview (organization, memberships, audit log,
- * and visible maintenance-request counts). Slices the caller's
+ * visible maintenance-request counts, and visible work-order counts).
+ * Slices the caller's
  * permissions do not cover render as unavailable rather than as a
  * misleading zero. Modules that have not shipped show no data.
  */
@@ -273,6 +300,55 @@ export default function HomePage() {
                   label="Resolved"
                   value={overview.requestCounts.resolved}
                   hint="Completed, awaiting or past verification"
+                />
+              </div>
+            </section>
+          ) : null}
+
+          {overview.workOrderCounts !== null ? (
+            <section aria-label="Work order summary" className="min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold">Work orders</h2>
+                {hasPermission(PERMISSIONS.workOrdersView) ? (
+                  <Button variant="secondary" size="sm" asChild>
+                    <Link to={ROUTES.workOrders}>View work orders</Link>
+                  </Button>
+                ) : null}
+              </div>
+              <p className="mt-1 max-w-2xl text-sm text-text-secondary">
+                Counts cover work orders visible to you in this organization, from persisted records
+                only.
+              </p>
+              <div className="mt-3 grid min-w-0 grid-cols-2 gap-4 xl:grid-cols-3">
+                <WorkOrderCountCard
+                  label="Open"
+                  value={overview.workOrderCounts.open}
+                  hint="Not yet started"
+                />
+                <WorkOrderCountCard
+                  label="In progress"
+                  value={overview.workOrderCounts.inProgress}
+                  hint="Work underway"
+                />
+                <WorkOrderCountCard
+                  label="On hold"
+                  value={overview.workOrderCounts.onHold}
+                  hint="Paused mid-job"
+                />
+                <WorkOrderCountCard
+                  label="Awaiting verification"
+                  value={overview.workOrderCounts.pendingVerification}
+                  hint="Completion submitted, decision pending"
+                />
+                <WorkOrderCountCard
+                  label="Unassigned"
+                  value={overview.workOrderCounts.unassigned}
+                  hint="Active work with nobody assigned"
+                />
+                <WorkOrderCountCard
+                  label="Assigned to you"
+                  value={overview.workOrderCounts.mine}
+                  hint="Your active assignments"
                 />
               </div>
             </section>

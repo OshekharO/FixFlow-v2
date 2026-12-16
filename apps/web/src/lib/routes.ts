@@ -10,6 +10,7 @@ export const ROUTES = {
   requestNew: '/requests/new',
   requestDetail: '/requests/:requestId',
   workOrders: '/work-orders',
+  workOrderDetail: '/work-orders/:workOrderId',
   technicians: '/technicians',
   assets: '/assets',
   preventiveMaintenance: '/preventive-maintenance',
@@ -19,4 +20,9 @@ export const ROUTES = {
 /** Concrete detail path for a persisted maintenance request. */
 export function requestDetailPath(requestId: string): string {
   return `/requests/${requestId}`;
+}
+
+/** Concrete detail path for a persisted work order (Phase 5). */
+export function workOrderDetailPath(workOrderId: string): string {
+  return `/work-orders/${workOrderId}`;
 }

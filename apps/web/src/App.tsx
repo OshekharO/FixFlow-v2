@@ -1,5 +1,5 @@
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
-import { BarChart3, CalendarClock, Hammer, Package, Users } from 'lucide-react';
+import { BarChart3, CalendarClock, Package } from 'lucide-react';
 import { PERMISSIONS } from '@fixflow/shared';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { GuestRoute, ProtectedRoute } from '@/components/ProtectedRoute';
@@ -10,6 +10,9 @@ import HomePage from '@/routes/HomePage';
 import RequestsPage from '@/routes/requests/RequestsPage';
 import NewRequestPage from '@/routes/requests/NewRequestPage';
 import RequestDetailPage from '@/routes/requests/RequestDetailPage';
+import WorkOrdersPage from '@/routes/work-orders/WorkOrdersPage';
+import WorkOrderDetailPage from '@/routes/work-orders/WorkOrderDetailPage';
+import TechniciansPage from '@/routes/work-orders/TechniciansPage';
 import NotFoundPage from '@/routes/NotFoundPage';
 import OrganizationPage from '@/routes/OrganizationPage';
 import { ComingSoonPage } from '@/routes/ComingSoonPage';
@@ -41,30 +44,9 @@ const router = createBrowserRouter([
           { path: ROUTES.requests, element: <RequestsPage /> },
           { path: ROUTES.requestNew, element: <NewRequestPage /> },
           { path: ROUTES.requestDetail, element: <RequestDetailPage /> },
-          {
-            path: ROUTES.workOrders,
-            element: (
-              <ComingSoonPage
-                title="Work Orders"
-                description="Planned work resulting from approved requests, with assignment, execution, and verification."
-                phase="Phase 5"
-                icon={Hammer}
-                permission={PERMISSIONS.workOrdersView}
-              />
-            ),
-          },
-          {
-            path: ROUTES.technicians,
-            element: (
-              <ComingSoonPage
-                title="Technicians"
-                description="Technician profiles, skills, availability, and assignments."
-                phase="Phase 5"
-                icon={Users}
-                permission={PERMISSIONS.techniciansView}
-              />
-            ),
-          },
+          { path: ROUTES.workOrders, element: <WorkOrdersPage /> },
+          { path: ROUTES.workOrderDetail, element: <WorkOrderDetailPage /> },
+          { path: ROUTES.technicians, element: <TechniciansPage /> },
           {
             path: ROUTES.assets,
             element: (

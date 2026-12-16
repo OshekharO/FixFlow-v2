@@ -1,7 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CircleAlert, ClipboardList, History, MessageSquare } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  CircleAlert,
+  ClipboardList,
+  Hammer,
+  History,
+  MessageSquare,
+} from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { z } from 'zod';
 import {
   PERMISSIONS,
@@ -15,6 +22,7 @@ import {
   requestCategoryValues,
   requestCommentResponseSchema,
   updateMaintenanceRequestRequestSchema,
+  workOrderResponseSchema,
   type MaintenanceRequestResponse,
   type PermissionKey,
   type Priority,
@@ -27,7 +35,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, selectClassName } from '@/components/ui/input';
 import { ApiClientError, fetchData, mutateData } from '@/lib/api';
-import { ROUTES } from '@/lib/routes';
+import { ROUTES, workOrderDetailPath } from '@/lib/routes';
 import {
   ACTION_LABELS,
   CATEGORY_LABELS,
@@ -61,6 +69,7 @@ function errorStatus(err: unknown): number | null {
  */
 export default function RequestDetailPage() {
   const { requestId } = useParams<{ requestId: string }>();
+  const navigate = useNavigate();
   const { currentOrgId, tenant, permissions, hasPermission } = useSession();
   const queryClient = useQueryClient();
 
@@ -255,6 +264,13 @@ export default function RequestDetailPage() {
             {request.verifiedAt ? (
               <DetailItem label="Verified closed" value={formatDateTime(request.verifiedAt)} />
             ) : null}
+            {request.workOrderId ? (
+              <DetailItem
+                label="Work order"
+                value="View linked work order"
+                href={workOrderDetailPath(request.workOrderId)}
+              />
+            ) : null}
           </dl>
           <div className="min-w-0">
             <h2 className="text-sm font-medium text-text-secondary">Description</h2>
@@ -337,6 +353,33 @@ export default function RequestDetailPage() {
                 ))}
               </div>
             )}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {request.status === 'approved' && hasPermission(PERMISSIONS.workOrdersConvert) ? (
+        <ConvertToWorkOrderForm
+          key={`convert-${request.id}-${request.version}`}
+          request={request}
+          onCreated={async (workOrderId) => {
+            await invalidateRequestData();
+            await queryClient.invalidateQueries({ queryKey: ['work-orders', currentOrgId] });
+            void navigate(workOrderDetailPath(workOrderId));
+          }}
+        />
+      ) : null}
+
+      {request.workOrderId ? (
+        <Card>
+          <CardContent className="flex min-w-0 flex-wrap items-center gap-3 pt-6">
+            <Hammer className="size-5 shrink-0 text-primary" aria-hidden />
+            <p className="min-w-0 flex-1 text-sm">
+              This approved request has been converted to a work order. Assignment, execution, and
+              verification now happen there.
+            </p>
+            <Button variant="secondary" asChild>
+              <Link to={workOrderDetailPath(request.workOrderId)}>View work order</Link>
+            </Button>
           </CardContent>
         </Card>
       ) : null}
@@ -494,11 +537,114 @@ export default function RequestDetailPage() {
   );
 }
 
-function DetailItem({ label, value }: { label: string; value: string }) {
+function ConvertToWorkOrderForm({
+  request,
+  onCreated,
+}: {
+  request: MaintenanceRequestResponse;
+  onCreated: (workOrderId: string) => Promise<void>;
+}) {
+  const { currentOrgId } = useSession();
+  const [instructions, setInstructions] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    const due = dueDate ? new Date(dueDate) : null;
+    const body: Record<string, unknown> = { expectedVersion: request.version };
+    if (instructions.trim()) body.instructions = instructions.trim();
+    if (due && !Number.isNaN(due.getTime())) body.dueDate = due.toISOString();
+    setSaving(true);
+    try {
+      const created = await mutateData(
+        `/api/v1/requests/${request.id}/work-order`,
+        workOrderResponseSchema,
+        { method: 'POST', body, organizationId: currentOrgId ?? undefined },
+      );
+      await onCreated(created.id);
+    } catch (err) {
+      setError(
+        errorMessage(
+          err,
+          'The work order could not be created. Reload and try again; if one was just created, it will be linked here.',
+        ),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Hammer className="size-4 text-primary" aria-hidden />
+          Create work order
+        </CardTitle>
+        <CardDescription>
+          Converts this approved request into a work order for assignment and execution. Exactly one
+          work order can be created from this request.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form className="flex min-w-0 flex-col gap-4" onSubmit={(e) => void onSubmit(e)} noValidate>
+          {error ? (
+            <p className="text-sm text-danger" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <label htmlFor="convert-instructions" className="text-sm font-medium">
+              Instructions (optional)
+            </label>
+            <textarea
+              id="convert-instructions"
+              className={textareaClassName}
+              rows={3}
+              value={instructions}
+              maxLength={5000}
+              placeholder="Leave empty to use the request description"
+              onChange={(event) => setInstructions(event.target.value)}
+            />
+          </div>
+          <div className="flex min-w-0 max-w-xs flex-col gap-1.5">
+            <label htmlFor="convert-due-date" className="text-sm font-medium">
+              Due date (optional)
+            </label>
+            <Input
+              id="convert-due-date"
+              type="datetime-local"
+              value={dueDate}
+              onChange={(event) => setDueDate(event.target.value)}
+            />
+          </div>
+          <div>
+            <Button type="submit" disabled={saving}>
+              {saving ? 'Creating…' : 'Create work order'}
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+function DetailItem({ label, value, href }: { label: string; value: string; href?: string }) {
   return (
     <div className="min-w-0">
       <dt className="text-xs font-medium tracking-wide text-text-muted uppercase">{label}</dt>
-      <dd className="mt-0.5 truncate text-sm">{value}</dd>
+      <dd className="mt-0.5 truncate text-sm">
+        {href ? (
+          <Link to={href} className="font-medium text-primary hover:underline">
+            {value}
+          </Link>
+        ) : (
+          value
+        )}
+      </dd>
     </div>
   );
 }

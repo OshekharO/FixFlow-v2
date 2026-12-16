@@ -131,6 +131,7 @@ function requestJson(overrides: Record<string, unknown> = {}) {
     assigneeMembershipId: null,
     requesterName: 'Rae Requester',
     assigneeName: null,
+    workOrderId: null,
     completedAt: null,
     verifiedAt: null,
     createdAt: NOW,
