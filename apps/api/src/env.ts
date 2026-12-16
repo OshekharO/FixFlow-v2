@@ -22,6 +22,8 @@ export interface Bindings {
   STORAGE_BUCKET?: string;
   /** Dev-only storage spike routes. Must stay unset/false in production. */
   STORAGE_DEV_ROUTES?: string;
+  /** Smoke-harness only (scripts/auth-smoke): enables the seed-membership seam. Never set in production. */
+  SMOKE_SEED?: string;
 }
 
 import type {

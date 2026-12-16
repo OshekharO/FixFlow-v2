@@ -14,9 +14,11 @@ import { health } from './routes/health.js';
 import { devStorageRoutes } from './routes/dev-storage.js';
 import { identityRoutes } from './routes/identity.js';
 import { dashboardRoutes } from './routes/dashboard.js';
+import { requestsRoutes } from './routes/requests.js';
 import { createAuth, type AuthInstance } from './services/auth.js';
 import { DevMailer, type AuthMailer } from './services/mailer.js';
 import { createDrizzleIdentityStore, type IdentityStore } from './services/identity/store.js';
+import { createDrizzleRequestsStore, type RequestsStore } from './services/requests/store.js';
 import packageJson from '../package.json' with { type: 'json' };
 
 const APP_VERSION: string = packageJson.version;
@@ -42,10 +44,15 @@ export function dbForUrl(databaseUrl: string): FixFlowDb {
 
 export function defaultDeps(
   mailer: AuthMailer = new DevMailer(true),
-): Required<Pick<AppDeps, 'getStore' | 'getAuth'>> {
+): Required<Pick<AppDeps, 'getStore' | 'getAuth' | 'getRequestsStore'>> {
   const getStore = (env: AppEnv['Bindings']): IdentityStore | null => {
     if (!env.DATABASE_URL) return null;
     return createDrizzleIdentityStore(dbForUrl(env.DATABASE_URL));
+  };
+
+  const getRequestsStore = (env: AppEnv['Bindings']): RequestsStore | null => {
+    if (!env.DATABASE_URL) return null;
+    return createDrizzleRequestsStore(dbForUrl(env.DATABASE_URL));
   };
 
   const getAuth = async (c: { env: AppEnv['Bindings'] }): Promise<AuthInstance> => {
@@ -67,7 +74,7 @@ export function defaultDeps(
     }) as AuthInstance;
   };
 
-  return { getStore, getAuth };
+  return { getStore, getAuth, getRequestsStore };
 }
 
 export function createApp(deps: AppDeps = {}) {
@@ -75,6 +82,7 @@ export function createApp(deps: AppDeps = {}) {
   const resolved: AppDeps = {
     getStore: deps.getStore ?? prod.getStore,
     getAuth: deps.getAuth ?? prod.getAuth,
+    getRequestsStore: deps.getRequestsStore ?? prod.getRequestsStore,
     resolveUserId: deps.resolveUserId,
     rateLimits: deps.rateLimits,
     now: deps.now,
@@ -146,6 +154,7 @@ export function createApp(deps: AppDeps = {}) {
   app.route('/api/v1', health);
   app.route('/api/v1', identityRoutes(resolved));
   app.route('/api/v1/dashboard', dashboardRoutes(resolved));
+  app.route('/api/v1/requests', requestsRoutes(resolved));
   app.route('/api/v1/dev/storage', devStorageRoutes());
 
   app.notFound((c) => c.json(failureBody('not_found', 'Route not found', c.get('requestId')), 404));

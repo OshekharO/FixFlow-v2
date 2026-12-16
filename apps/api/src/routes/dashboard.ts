@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { PERMISSIONS } from '@fixflow/shared';
+import { PERMISSIONS, isOrgWideRequestViewer } from '@fixflow/shared';
 import type { AppEnv } from '../env.js';
 import type { AppDeps } from '../deps.js';
 import { successBody } from '../lib/errors.js';
@@ -19,8 +19,10 @@ import { auditLogToJson, membershipToJson, organizationToJson } from '../lib/ser
  *
  * Optional slices are permission-gated server-side: member count needs
  * `organization.members.read`, recent activity needs
- * `organization.audit.view`; otherwise the slice is `null` (the client
- * renders "unavailable", never a fabricated zero).
+ * `organization.audit.view`, request counts (Phase 4) need
+ * `requests.view` and count only the caller's visible requests;
+ * otherwise the slice is `null` (the client renders "unavailable", never
+ * a fabricated zero).
  */
 export function dashboardRoutes(deps: AppDeps) {
   const routes = new Hono<AppEnv>();
@@ -41,6 +43,19 @@ export function dashboardRoutes(deps: AppDeps) {
         )
       : null;
 
+    const requestsStore = deps.getRequestsStore?.(c.env) ?? null;
+    const requestCounts =
+      requestsStore && tenant.permissions.has(PERMISSIONS.requestsView)
+        ? await requestsStore.countRequests(organizationId, {
+            orgWide: isOrgWideRequestViewer({
+              membershipId: tenant.membership?.id ?? null,
+              isSuperAdminView: tenant.isSuperAdminView,
+              permissions: tenant.permissions,
+            }),
+            membershipId: tenant.membership?.id ?? null,
+          })
+        : null;
+
     return c.json(
       successBody(
         {
@@ -49,6 +64,7 @@ export function dashboardRoutes(deps: AppDeps) {
           superAdminView: tenant.isSuperAdminView,
           memberCount,
           recentActivity,
+          requestCounts,
         },
         c.get('requestId'),
       ),
