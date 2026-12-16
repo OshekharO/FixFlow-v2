@@ -1,0 +1,28 @@
+import type { Context } from 'hono';
+import type { AppEnv } from './env.js';
+import type { AuthInstance } from './services/auth.js';
+import type { IdentityStore } from './services/identity/store.js';
+
+/**
+ * Dependency injection surface for createApp(). Production defaults are
+ * built from env (see index.ts); tests inject a memory identity store, a
+ * memory-adapter Better Auth instance, or a stub session resolver.
+ */
+export interface AppDeps {
+  /** Resolve the identity store for this env, or null to fail closed (503). */
+  getStore?: ((env: AppEnv['Bindings']) => IdentityStore | null) | undefined;
+  /** Resolve a Better Auth instance for this request. */
+  getAuth?: ((c: Context<AppEnv>) => Promise<AuthInstance> | AuthInstance) | undefined;
+  /**
+   * Test-only session shortcut: resolve the authenticated user id directly
+   * (skips Better Auth getSession). Never set in production wiring.
+   */
+  resolveUserId?: ((c: Context<AppEnv>) => Promise<string | null>) | undefined;
+  rateLimits?:
+    | {
+        authPerMinute?: number | undefined;
+        apiPerMinute?: number | undefined;
+      }
+    | undefined;
+  now?: (() => number) | undefined;
+}

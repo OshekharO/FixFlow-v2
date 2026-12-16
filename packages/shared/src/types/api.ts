@@ -13,6 +13,7 @@ export type ErrorCode =
   | 'payload_too_large'
   | 'validation_error'
   | 'rate_limited'
+  | 'auth_not_configured'
   | 'storage_unavailable'
   | 'database_unavailable'
   | 'internal_error';

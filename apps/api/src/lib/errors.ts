@@ -11,6 +11,7 @@ const STATUS_BY_CODE: Record<ErrorCode, ContentfulStatusCode> = {
   payload_too_large: 413,
   validation_error: 422,
   rate_limited: 429,
+  auth_not_configured: 503,
   storage_unavailable: 503,
   database_unavailable: 503,
   internal_error: 500,
@@ -22,12 +23,16 @@ export class AppError extends Error {
   readonly status: ContentfulStatusCode;
   readonly details?: ApiErrorBody['details'];
 
-  constructor(code: ErrorCode, message: string, details?: ApiErrorBody['details']) {
+  constructor(
+    code: ErrorCode,
+    message: string,
+    detailsOrStatus?: ApiErrorBody['details'] | ContentfulStatusCode,
+  ) {
     super(message);
     this.code = code;
-    this.status = STATUS_BY_CODE[code];
-    if (details !== undefined) {
-      this.details = details;
+    this.status = typeof detailsOrStatus === 'number' ? detailsOrStatus : STATUS_BY_CODE[code];
+    if (Array.isArray(detailsOrStatus)) {
+      this.details = detailsOrStatus;
     }
     this.name = 'AppError';
   }

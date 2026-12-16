@@ -97,12 +97,67 @@ than an npm UI kit. Keeps bundle and deps small; ownership allows the
 design-system tokens in `DESIGN_SYSTEM.md` to govern. More primitives are
 vendored only when a phase needs them.
 
+## ADR-0014 — Self-hosted Better Auth on Workers (supersedes ADR-0005 default, 2026-12-16)
+
+Verified against current official docs (2026-12-16): Better Auth officially
+supports Cloudflare Workers with `nodejs_compat`, an HTTP-based DB driver
+(ours: `neon-http` — compliant, no persistent pools), `CF-Connecting-IP` for
+rate-limit keys, and secrets via `process.env` (compat date ≥ 2025-04-01;
+ours is 2025-09-01, plus explicit `nodejs_compat` flag). Workers Free CPU is
+still **10 ms** (Cloudflare limits docs, checked 2026-12-16); password
+hashing cost under that budget is the main residual risk — auth endpoints are
+low-frequency, isolates have burst flexibility, and Error 1102/`exceededCpu`
+monitoring is the tripwire. Fallback if 1102s appear in production: Neon Auth
+(managed Better Auth) behind the same session-validation interface.
+Self-hosted chosen now because it needs no extra vendor account, keeps
+identity tables in our Drizzle schema, and matches the ADR-0005 default.
+
+Session/cookie/CSRF design: server-side sessions in Postgres (Better Auth),
+`HttpOnly` cookies, `Secure` in production, 7-day absolute expiry + 24 h
+sliding renewal, cookie cache **disabled** (revocation must be immediate),
+deactivated users/memberships checked live per request. `SameSite=Lax` in
+same-site deployments (dev proxy, custom domain); `SameSite=None; Secure`
+only for cross-site Pages↔Workers production origins, compensated by strict
+Origin allow-listing (Better Auth `trustedOrigins` + our origin guard on all
+mutating `/api/v1` calls). No tokens in `localStorage`. Email delivery is NOT
+configured in Phase 2: reset/verification mail goes to a dev-only transport
+(non-production logs the link locally); production requires an email provider
+(Phase 7) — endpoints never pretend mail was sent in production.
+
+## ADR-0015 — Atomicity via single-statement writes; RLS not enabled (2026-12-16)
+
+`neon-http` has no interactive transactions and no session to `SET LOCAL` on,
+so classic `db.transaction()`/RLS context is unavailable on this driver.
+Verified alternative used for all multi-table Phase 2 writes (org + owner
+membership, role change + audit, last-owner guard): **one SQL statement**
+with data-modifying CTEs — Postgres executes a single statement atomically,
+so rollback semantics hold without an interactive transaction. Atomicity is
+proven by a PGlite integration test running the real migration + CTE shape.
+RLS is **not** enabled: policies without a trustworthy per-request context on
+a pooled HTTP driver would be misleading. Primary boundary remains
+server-side tenant-scoped queries via tenant middleware (ADR-0003). Revisit
+the WebSocket driver + RLS only if a future phase proves a need that CTEs
+cannot meet. Live-Neon transaction proof remains blocked by sandbox DNS.
+
+## ADR-0016 — Phase 2 roles are code-seeded templates; single role per membership (2026-12-16)
+
+Phase 0 designed `roles`/`permissions`/`role_permissions`/`user_roles`
+tables with multi-role memberships. Phase 2 implements the same permission
+matrix as typed constants in `packages/shared` (`PERMISSIONS`,
+`ROLE_PERMISSIONS`) with one role column on `organization_memberships`.
+`super_admin` is a platform flag on the user (`platform_role`), never an org
+role and never grantable via org endpoints. Migration path to Phase 3:
+add `user_roles` and backfill from `memberships.role`; custom roles and the
+seed tables land with the Phase 3 identity-admin UI. Invitation tokens are
+likewise deferred (needs the Phase 7 email provider); `invited` membership
+status is reserved but unused in Phase 2.
+
 ## Open decisions (owned by later phases, not blockers for Phase 0)
 
-| Decision                               | Phase   | Default if time-box expires         |
-| -------------------------------------- | ------- | ----------------------------------- |
-| Auth hosting (managed vs self-hosted)  | 2 spike | Self-hosted Better Auth             |
-| RLS adoption                           | 2 spike | App-level scoping only              |
-| Email provider                         | 7       | In-app notifications only           |
-| OpenAPI generation (@hono/zod-openapi) | 1       | Schemas only, docs by hand          |
-| Cron cadence for SLA sweep             | 7       | Every 15 min (1 of 5 free triggers) |
+| Decision                                 | Phase | Default if time-box expires         |
+| ---------------------------------------- | ----- | ----------------------------------- |
+| Email provider                           | 7     | In-app notifications only           |
+| OpenAPI generation (@hono/zod-openapi)   | 1     | Schemas only, docs by hand          |
+| Cron cadence for SLA sweep               | 7     | Every 15 min (1 of 5 free triggers) |
+| Roles tables / multi-role / custom roles | 3     | Code-seeded templates (ADR-0016)    |
+| Invitations                              | 7     | No invitation endpoint (ADR-0016)   |

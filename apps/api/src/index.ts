@@ -1,70 +1,149 @@
 import { Hono } from 'hono';
 import { requestId } from 'hono/request-id';
 import { secureHeaders } from 'hono/secure-headers';
+import { createDb, type FixFlowDb } from '@fixflow/db';
 import { API_NAME } from '@fixflow/shared';
 import type { AppEnv } from './env.js';
+import type { AppDeps } from './deps.js';
 import { loggerMiddleware } from './middleware/logger.js';
 import { corsMiddleware } from './middleware/cors.js';
+import { originGuard } from './middleware/origin.js';
+import { apiRateLimiter, authRateLimiter } from './middleware/rate-limit.js';
 import { AppError, failureBody, successBody } from './lib/errors.js';
 import { health } from './routes/health.js';
 import { devStorageRoutes } from './routes/dev-storage.js';
+import { identityRoutes } from './routes/identity.js';
+import { createAuth, type AuthInstance } from './services/auth.js';
+import { DevMailer, type AuthMailer } from './services/mailer.js';
+import { createDrizzleIdentityStore, type IdentityStore } from './services/identity/store.js';
 import packageJson from '../package.json' with { type: 'json' };
 
 const APP_VERSION: string = packageJson.version;
 
 /**
  * FixFlow API (Cloudflare Workers + Hono).
- * Middleware chain follows docs/ARCHITECTURE.md §5 minus auth/tenant/RBAC
- * (Phase 2 inserts them here without touching route handlers).
- * Routes are contributed by modules; nothing business-shaped ships in
- * Phase 1 beyond the dev-only storage spike.
+ * Middleware chain (ARCHITECTURE §5, Phase 2): request-id -> logger ->
+ * CORS -> secure headers -> origin guard -> rate limit -> routes.
+ * Protected routes apply requireAuth -> tenantContext -> requirePermission
+ * inside their sub-apps (routes/identity.ts). Nothing business-shaped
+ * beyond identity ships in Phase 2.
  */
-const app = new Hono<AppEnv>();
 
-app.use(requestId());
-app.use(loggerMiddleware);
-app.use('*', corsMiddleware());
-app.use(secureHeaders());
+const dbCache = new Map<string, FixFlowDb>();
+export function dbForUrl(databaseUrl: string): FixFlowDb {
+  let db = dbCache.get(databaseUrl);
+  if (!db) {
+    db = createDb(databaseUrl);
+    dbCache.set(databaseUrl, db);
+  }
+  return db;
+}
 
-app.get('/api/v1', (c) =>
-  c.json(
-    successBody(
-      {
-        name: API_NAME,
-        version: APP_VERSION,
-        environment: c.env.APP_ENV ?? 'development',
-        links: { health: '/api/v1/health', ready: '/api/v1/ready' },
-      },
-      c.get('requestId'),
+export function defaultDeps(
+  mailer: AuthMailer = new DevMailer(true),
+): Required<Pick<AppDeps, 'getStore' | 'getAuth'>> {
+  const getStore = (env: AppEnv['Bindings']): IdentityStore | null => {
+    if (!env.DATABASE_URL) return null;
+    return createDrizzleIdentityStore(dbForUrl(env.DATABASE_URL));
+  };
+
+  const getAuth = async (c: { env: AppEnv['Bindings'] }): Promise<AuthInstance> => {
+    const env = c.env;
+    if (!env.DATABASE_URL) {
+      throw new AppError('database_unavailable', 'Database is not configured', 503);
+    }
+    if (!env.BETTER_AUTH_SECRET) {
+      throw new AppError('auth_not_configured', 'Authentication is not configured', 503);
+    }
+    const store = getStore(env);
+    return createAuth({
+      env,
+      db: dbForUrl(env.DATABASE_URL),
+      // Production mailer is replaced by a real provider in Phase 7;
+      // DevMailer(production=true) logs `mail_not_configured` only.
+      mailer,
+      audit: store ? (entry) => store.appendAudit(entry) : undefined,
+    }) as AuthInstance;
+  };
+
+  return { getStore, getAuth };
+}
+
+export function createApp(deps: AppDeps = {}) {
+  const prod = defaultDeps();
+  const resolved: AppDeps = {
+    getStore: deps.getStore ?? prod.getStore,
+    getAuth: deps.getAuth ?? prod.getAuth,
+    resolveUserId: deps.resolveUserId,
+    rateLimits: deps.rateLimits,
+    now: deps.now,
+  };
+
+  const app = new Hono<AppEnv>();
+
+  app.use(requestId());
+  app.use(loggerMiddleware);
+  app.use('*', corsMiddleware());
+  app.use(secureHeaders());
+  app.use('/api/v1/*', originGuard());
+  app.use('/api/v1/*', apiRateLimiter(resolved.rateLimits?.apiPerMinute ?? 600, resolved.now));
+
+  app.get('/api/v1', (c) =>
+    c.json(
+      successBody(
+        {
+          name: API_NAME,
+          version: APP_VERSION,
+          environment: c.env.APP_ENV ?? 'development',
+          links: { health: '/api/v1/health', ready: '/api/v1/ready' },
+        },
+        c.get('requestId'),
+      ),
     ),
-  ),
-);
-
-app.route('/api/v1', health);
-app.route('/api/v1/dev/storage', devStorageRoutes());
-
-app.notFound((c) => c.json(failureBody('not_found', 'Route not found', c.get('requestId')), 404));
-
-app.onError((err, c) => {
-  const requestIdValue = c.get('requestId');
-  if (err instanceof AppError) {
-    return c.json(failureBody(err.code, err.message, requestIdValue, err.details), err.status);
-  }
-  if (err instanceof Error && err.message.includes('Malformed JSON')) {
-    return c.json(
-      failureBody('bad_request', 'Malformed JSON in request body', requestIdValue),
-      400,
-    );
-  }
-  console.error(
-    JSON.stringify({
-      ts: new Date().toISOString(),
-      event: 'unhandled_error',
-      requestId: requestIdValue,
-      message: err instanceof Error ? err.message : 'unknown error',
-    }),
   );
-  return c.json(failureBody('internal_error', 'Internal server error', requestIdValue), 500);
-});
 
-export default app;
+  // Better Auth catch-all (sign-up/sign-in/out, session, password flows).
+  app.use(
+    '/api/v1/auth/*',
+    authRateLimiter(resolved.rateLimits?.authPerMinute ?? 10, resolved.now),
+  );
+  app.on(['GET', 'POST'], '/api/v1/auth/*', async (c) => {
+    if (!resolved.getAuth) {
+      throw new AppError('auth_not_configured', 'Authentication is not configured', 503);
+    }
+    const auth = await resolved.getAuth(c);
+    return auth.handler(c.req.raw);
+  });
+
+  app.route('/api/v1', health);
+  app.route('/api/v1', identityRoutes(resolved));
+  app.route('/api/v1/dev/storage', devStorageRoutes());
+
+  app.notFound((c) => c.json(failureBody('not_found', 'Route not found', c.get('requestId')), 404));
+
+  app.onError((err, c) => {
+    const requestIdValue = c.get('requestId');
+    if (err instanceof AppError) {
+      return c.json(failureBody(err.code, err.message, requestIdValue, err.details), err.status);
+    }
+    if (err instanceof Error && err.message.includes('Malformed JSON')) {
+      return c.json(
+        failureBody('bad_request', 'Malformed JSON in request body', requestIdValue),
+        400,
+      );
+    }
+    console.error(
+      JSON.stringify({
+        ts: new Date().toISOString(),
+        event: 'unhandled_error',
+        requestId: requestIdValue,
+        message: err instanceof Error ? err.message : 'unknown error',
+      }),
+    );
+    return c.json(failureBody('internal_error', 'Internal server error', requestIdValue), 500);
+  });
+
+  return app;
+}
+
+export default createApp();

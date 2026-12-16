@@ -4,6 +4,8 @@
 name = "fixflow-api"
 main = "src/index.ts"
 compatibility_date = "2025-09-01"
+# Better Auth uses node:crypto / AsyncLocalStorage (ADR-0014).
+compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
 [observability]

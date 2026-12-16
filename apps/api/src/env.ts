@@ -7,10 +7,13 @@
 export interface Bindings {
   APP_ENV?: string;
   LOG_LEVEL?: string;
-  /** Comma-separated CORS allow-list. */
+  /** Comma-separated CORS allow-list (also the auth trusted-origins source). */
   CORS_ORIGINS?: string;
   /** Neon pooled connection string (server-side secret). */
   DATABASE_URL?: string;
+  /** Better Auth (secret server-side; URL is the public API origin). */
+  BETTER_AUTH_SECRET?: string;
+  BETTER_AUTH_URL?: string;
   /** Neon Object Storage (branch-scoped credential, server-side secret). */
   AWS_ENDPOINT_URL_S3?: string;
   AWS_ACCESS_KEY_ID?: string;
@@ -21,8 +24,27 @@ export interface Bindings {
   STORAGE_DEV_ROUTES?: string;
 }
 
+import type {
+  IdentityStore,
+  MembershipView,
+  OrganizationView,
+  UserProfile,
+} from './services/identity/store.js';
+import type { PermissionKey } from '@fixflow/shared';
+
+export interface TenantContext {
+  organization: OrganizationView;
+  membership: MembershipView | null;
+  /** Super admin viewing an org without membership (audited). */
+  isSuperAdminView: boolean;
+  permissions: ReadonlySet<PermissionKey>;
+}
+
 export interface Variables {
   requestId: string;
+  user?: UserProfile;
+  tenant?: TenantContext;
+  identityStore?: IdentityStore;
 }
 
 export type AppEnv = { Bindings: Bindings; Variables: Variables };
