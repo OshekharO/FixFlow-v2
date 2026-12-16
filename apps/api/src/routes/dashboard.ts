@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { PERMISSIONS, isOrgWideRequestViewer } from '@fixflow/shared';
+import { PERMISSIONS, isOrgWideRequestViewer, isOrgWideWorkOrderViewer } from '@fixflow/shared';
 import type { AppEnv } from '../env.js';
 import type { AppDeps } from '../deps.js';
 import { successBody } from '../lib/errors.js';
@@ -20,7 +20,9 @@ import { auditLogToJson, membershipToJson, organizationToJson } from '../lib/ser
  * Optional slices are permission-gated server-side: member count needs
  * `organization.members.read`, recent activity needs
  * `organization.audit.view`, request counts (Phase 4) need
- * `requests.view` and count only the caller's visible requests;
+ * `requests.view` and count only the caller's visible requests,
+ * work-order counts (Phase 5) need `work_orders.view` and likewise
+ * count only visible work orders;
  * otherwise the slice is `null` (the client renders "unavailable", never
  * a fabricated zero).
  */
@@ -56,6 +58,19 @@ export function dashboardRoutes(deps: AppDeps) {
           })
         : null;
 
+    const workOrdersStore = deps.getWorkOrdersStore?.(c.env) ?? null;
+    const workOrderCounts =
+      workOrdersStore && tenant.permissions.has(PERMISSIONS.workOrdersView)
+        ? await workOrdersStore.countWorkOrders(organizationId, {
+            orgWide: isOrgWideWorkOrderViewer({
+              membershipId: tenant.membership?.id ?? null,
+              isSuperAdminView: tenant.isSuperAdminView,
+              permissions: tenant.permissions,
+            }),
+            membershipId: tenant.membership?.id ?? null,
+          })
+        : null;
+
     return c.json(
       successBody(
         {
@@ -65,6 +80,7 @@ export function dashboardRoutes(deps: AppDeps) {
           memberCount,
           recentActivity,
           requestCounts,
+          workOrderCounts,
         },
         c.get('requestId'),
       ),

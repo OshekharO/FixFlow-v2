@@ -61,6 +61,7 @@ export class MemoryRequestsStore implements RequestsStore {
       version: 1,
       requesterMembershipId: args.requesterMembershipId,
       assigneeMembershipId: null,
+      workOrderId: null,
       requesterName: args.requesterName,
       assigneeName: null,
       completedAt: null,

@@ -15,10 +15,15 @@ import { devStorageRoutes } from './routes/dev-storage.js';
 import { identityRoutes } from './routes/identity.js';
 import { dashboardRoutes } from './routes/dashboard.js';
 import { requestsRoutes } from './routes/requests.js';
+import { techniciansRoutes, workOrdersRoutes } from './routes/work-orders.js';
 import { createAuth, type AuthInstance } from './services/auth.js';
 import { DevMailer, type AuthMailer } from './services/mailer.js';
 import { createDrizzleIdentityStore, type IdentityStore } from './services/identity/store.js';
 import { createDrizzleRequestsStore, type RequestsStore } from './services/requests/store.js';
+import {
+  createDrizzleWorkOrdersStore,
+  type WorkOrdersStore,
+} from './services/work-orders/store.js';
 import packageJson from '../package.json' with { type: 'json' };
 
 const APP_VERSION: string = packageJson.version;
@@ -44,7 +49,7 @@ export function dbForUrl(databaseUrl: string): FixFlowDb {
 
 export function defaultDeps(
   mailer: AuthMailer = new DevMailer(true),
-): Required<Pick<AppDeps, 'getStore' | 'getAuth' | 'getRequestsStore'>> {
+): Required<Pick<AppDeps, 'getStore' | 'getAuth' | 'getRequestsStore' | 'getWorkOrdersStore'>> {
   const getStore = (env: AppEnv['Bindings']): IdentityStore | null => {
     if (!env.DATABASE_URL) return null;
     return createDrizzleIdentityStore(dbForUrl(env.DATABASE_URL));
@@ -53,6 +58,11 @@ export function defaultDeps(
   const getRequestsStore = (env: AppEnv['Bindings']): RequestsStore | null => {
     if (!env.DATABASE_URL) return null;
     return createDrizzleRequestsStore(dbForUrl(env.DATABASE_URL));
+  };
+
+  const getWorkOrdersStore = (env: AppEnv['Bindings']): WorkOrdersStore | null => {
+    if (!env.DATABASE_URL) return null;
+    return createDrizzleWorkOrdersStore(dbForUrl(env.DATABASE_URL));
   };
 
   const getAuth = async (c: { env: AppEnv['Bindings'] }): Promise<AuthInstance> => {
@@ -74,7 +84,7 @@ export function defaultDeps(
     }) as AuthInstance;
   };
 
-  return { getStore, getAuth, getRequestsStore };
+  return { getStore, getAuth, getRequestsStore, getWorkOrdersStore };
 }
 
 export function createApp(deps: AppDeps = {}) {
@@ -83,6 +93,7 @@ export function createApp(deps: AppDeps = {}) {
     getStore: deps.getStore ?? prod.getStore,
     getAuth: deps.getAuth ?? prod.getAuth,
     getRequestsStore: deps.getRequestsStore ?? prod.getRequestsStore,
+    getWorkOrdersStore: deps.getWorkOrdersStore ?? prod.getWorkOrdersStore,
     resolveUserId: deps.resolveUserId,
     rateLimits: deps.rateLimits,
     now: deps.now,
@@ -155,6 +166,8 @@ export function createApp(deps: AppDeps = {}) {
   app.route('/api/v1', identityRoutes(resolved));
   app.route('/api/v1/dashboard', dashboardRoutes(resolved));
   app.route('/api/v1/requests', requestsRoutes(resolved));
+  app.route('/api/v1/work-orders', workOrdersRoutes(resolved));
+  app.route('/api/v1/technicians', techniciansRoutes(resolved));
   app.route('/api/v1/dev/storage', devStorageRoutes());
 
   app.notFound((c) => c.json(failureBody('not_found', 'Route not found', c.get('requestId')), 404));

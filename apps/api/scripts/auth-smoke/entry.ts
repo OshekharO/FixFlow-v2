@@ -3,6 +3,7 @@ import { createMemoryAuth } from '../../src/services/auth.js';
 import { CapturingMailer } from '../../src/services/mailer.js';
 import { MemoryIdentityStore } from '../../src/services/identity/memory-store.js';
 import { MemoryRequestsStore } from '../../src/services/requests/memory-store.js';
+import { MemoryWorkOrdersStore } from '../../src/services/work-orders/memory-store.js';
 import { ORGANIZATION_ROLES } from '@fixflow/shared';
 import type { Bindings } from '../../src/env.js';
 
@@ -22,6 +23,7 @@ import type { Bindings } from '../../src/env.js';
 
 const store = new MemoryIdentityStore();
 const requestsStore = new MemoryRequestsStore();
+const workOrdersStore = new MemoryWorkOrdersStore(requestsStore);
 const mailer = new CapturingMailer();
 
 let appPromise: Promise<ReturnType<typeof createApp>> | null = null;
@@ -37,6 +39,7 @@ async function getApp(env: Bindings) {
       createApp({
         getStore: () => store,
         getRequestsStore: () => requestsStore,
+        getWorkOrdersStore: () => workOrdersStore,
         getAuth: async () => auth,
       }),
     );

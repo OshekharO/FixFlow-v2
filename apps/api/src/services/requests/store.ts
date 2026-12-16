@@ -7,6 +7,7 @@ import {
   maintenanceRequests,
   organizationMemberships,
   user,
+  workOrders,
 } from '@fixflow/db';
 import type {
   CommentVisibility,
@@ -37,6 +38,8 @@ export interface MaintenanceRequestView {
   version: number;
   requesterMembershipId: string;
   assigneeMembershipId: string | null;
+  /** Phase 5: work order converted from this request, if any. */
+  workOrderId: string | null;
   requesterName: string | null;
   assigneeName: string | null;
   completedAt: Date | null;
@@ -193,6 +196,10 @@ function requestViewFromRow(row: Record<string, unknown>): MaintenanceRequestVie
       row.assignee_membership_id === null || row.assignee_membership_id === undefined
         ? null
         : String(row.assignee_membership_id),
+    workOrderId:
+      row.work_order_id === null || row.work_order_id === undefined
+        ? null
+        : String(row.work_order_id),
     requesterName: row.requester_name ? String(row.requester_name) : null,
     assigneeName: row.assignee_name ? String(row.assignee_name) : null,
     completedAt: toDate(row.completed_at),
@@ -209,8 +216,10 @@ const REQUEST_FINAL_SELECT = `
     updated.version, updated.requester_membership_id,
     updated.assignee_membership_id, updated.completed_at, updated.verified_at,
     updated.created_at, updated.updated_at,
+    wo_existing.id AS work_order_id,
     requester_user.name AS requester_name, assignee_user.name AS assignee_name
   FROM updated
+  LEFT JOIN work_orders wo_existing ON wo_existing.request_id = updated.id
   LEFT JOIN organization_memberships requester_m
     ON requester_m.id = updated.requester_membership_id
   LEFT JOIN "user" requester_user ON requester_user.id = requester_m.user_id
@@ -291,8 +300,10 @@ export function createDrizzleRequestsStore(db: FixFlowDb): RequestsStore {
           request: maintenanceRequests,
           requesterName: user.name,
           assigneeName: sql<string | null>`assignee_user.name`,
+          workOrderId: workOrders.id,
         })
         .from(maintenanceRequests)
+        .leftJoin(workOrders, eq(workOrders.requestId, maintenanceRequests.id))
         .leftJoin(
           organizationMemberships,
           eq(maintenanceRequests.requesterMembershipId, organizationMemberships.id),
@@ -319,6 +330,7 @@ export function createDrizzleRequestsStore(db: FixFlowDb): RequestsStore {
         status: row.request.status as RequestStatus,
         requesterName: row.requesterName ?? null,
         assigneeName: row.assigneeName ?? null,
+        workOrderId: row.workOrderId ?? null,
       };
     },
 
@@ -375,6 +387,16 @@ export function createDrizzleRequestsStore(db: FixFlowDb): RequestsStore {
           .where(inArray(organizationMemberships.id, assigneeIds));
         for (const n of nameRows) assigneeNames.set(n.membershipId, n.name ?? null);
       }
+      // Work-order ids for list rows are resolved in a second pass by id set.
+      const workOrderIdsByRequest = new Map<string, string>();
+      const listRequestIds = rows.map((r) => r.request.id);
+      if (listRequestIds.length > 0) {
+        const woRows = await db
+          .select({ id: workOrders.id, requestId: workOrders.requestId })
+          .from(workOrders)
+          .where(inArray(workOrders.requestId, listRequestIds));
+        for (const w of woRows) workOrderIdsByRequest.set(w.requestId, w.id);
+      }
       const items: MaintenanceRequestView[] = rows.map((r) => ({
         ...r.request,
         category: r.request.category as RequestCategory,
@@ -384,6 +406,7 @@ export function createDrizzleRequestsStore(db: FixFlowDb): RequestsStore {
         assigneeName: r.request.assigneeMembershipId
           ? (assigneeNames.get(r.request.assigneeMembershipId) ?? null)
           : null,
+        workOrderId: workOrderIdsByRequest.get(r.request.id) ?? null,
       }));
       return { items, total: totalRow?.value ?? 0 };
     },

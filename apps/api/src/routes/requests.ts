@@ -7,7 +7,9 @@ import {
   REQUEST_TRANSITIONS,
   assignMaintenanceRequestRequestSchema,
   canViewRequest,
+  canViewWorkOrder,
   checkTransition,
+  convertRequestToWorkOrderRequestSchema,
   createMaintenanceRequestRequestSchema,
   createRequestCommentRequestSchema,
   isOrgWideRequestViewer,
@@ -28,7 +30,9 @@ import {
   maintenanceRequestToJson,
   requestActivityToJson,
   requestCommentToJson,
+  workOrderToJson,
 } from '../lib/serialize.js';
+import { getWorkOrdersStore } from './work-orders.js';
 import type {
   MaintenanceRequestView,
   RequestActor,
@@ -399,6 +403,81 @@ export function requestsRoutes(deps: AppDeps) {
     const activity = await store.listActivity(tenant.organization.id, request.id);
     return c.json(successBody(activity.map(requestActivityToJson), c.get('requestId')));
   });
+
+  // Phase 5 conversion (docs/WORK_ORDERS.md): approved -> work_order_created
+  // with exactly one work order. Idempotent retry returns the existing
+  // work order (200); a concurrent loser receives the winner's (200).
+  routes.post(
+    '/:requestId/work-order',
+    validate(convertRequestToWorkOrderRequestSchema),
+    async (c) => {
+      const tenant = c.get('tenant')!;
+      const body = c.req.valid('json');
+      const request = await loadVisibleRequest(deps, c, c.req.param('requestId'));
+      if (!tenant.permissions.has(PERMISSIONS.workOrdersConvert) || !tenant.membership) {
+        throw new AppError('forbidden', 'Insufficient permissions to create a work order', 403);
+      }
+      const workOrdersStore = getWorkOrdersStore(deps, c);
+      if (request.status === 'work_order_created') {
+        const existing = await workOrdersStore.getWorkOrderByRequestId(
+          tenant.organization.id,
+          request.id,
+        );
+        if (existing && canViewWorkOrder(existing, actorContext(c))) {
+          return c.json(successBody(workOrderToJson(existing), c.get('requestId')));
+        }
+        throw new AppError('not_found', 'Request not found', 404);
+      }
+      if (request.status !== 'approved') {
+        throw new AppError(
+          'conflict',
+          `Request in status ${request.status} cannot be converted to a work order`,
+          409,
+        );
+      }
+      const outcome = await workOrdersStore.convertRequest({
+        workOrderId: crypto.randomUUID(),
+        organizationId: tenant.organization.id,
+        requestId: request.id,
+        expectedVersion: body.expectedVersion,
+        instructions: body.instructions,
+        dueDateIso: body.dueDate,
+        requestSnapshot: {
+          title: request.title,
+          description: request.description,
+          category: request.category,
+          priority: request.priority,
+          requesterMembershipId: request.requesterMembershipId,
+          number: request.number,
+        },
+        actor: await resolveActor(c),
+      });
+      if (outcome.result === 'converted') {
+        return c.json(successBody(workOrderToJson(outcome.workOrder), c.get('requestId')), 201);
+      }
+      if (outcome.result === 'already_converted') {
+        if (canViewWorkOrder(outcome.workOrder, actorContext(c))) {
+          return c.json(successBody(workOrderToJson(outcome.workOrder), c.get('requestId')));
+        }
+        throw new AppError('not_found', 'Request not found', 404);
+      }
+      if (outcome.result === 'not_found') {
+        throw new AppError('not_found', 'Request not found', 404);
+      }
+      if (outcome.result === 'version_conflict') {
+        throw new AppError(
+          'conflict',
+          'Request was changed by someone else. Reload and retry.',
+          409,
+        );
+      }
+      throw new AppError(
+        'conflict',
+        `Request in status ${request.status} cannot be converted to a work order`,
+        409,
+      );
+    },
+  );
 
   return routes;
 }
