@@ -1,15 +1,16 @@
 # Implementation Status
 
-**Phase:** 6 — Location Management, Asset Management, Preventive Maintenance Management (locations, asset_categories, assets, maintenance_categories, sla_policies, maintenance_schedules tables; `locations.manage`, `assets.manage`, `assets.view`, `schedules.manage` permissions)
+**Phase:** 7 — Smart Automation, SLA Monitoring, Escalation Workflows, Technician Recommendations, In-App Notifications (`automation_rules`, `notifications` tables; SLA columns on `maintenance_requests`/`work_orders`; `automation.rules.manage`, `automation.rules.test`, `notifications.view`, `sla_policies.manage` permissions)
 **Status:** Implemented locally (Phase 4 preserved: `d02a7e2`…`bfd7bb9`; Phase 3 preserved: `3134c45`, `21160ac`,
 `88de909`; Phase 2 `8db1732`, Phase 2 frontend `09aa444`, Phase 2.1
-`91f9d4b`…`4f92e29` preserved; Phase 5 `9aafcc8`, `5edc9d8`, `6b3cbfb`, `36de60f` preserved).
+`91f9d4b`…`4f92e29` preserved; Phase 5 `9aafcc8`, `5edc9d8`, `6b3cbfb`, `36de60f` preserved; Phase 6 preserved).
 Migration `0001` is applied to live Neon `main` and baselined in
 `drizzle.__drizzle_migrations` (Gate B); atomicity/isolation proven on a
 disposable real-Neon branch (Gate C/G). Migrations `0002` (Phase 4
-request tables) and `0003` (Phase 5 work-order tables) are generated and
-PGlite-tested locally but **not yet applied live** — this sandbox cannot
-resolve Neon hosts (see Blocked).
+request tables), `0003` (Phase 5 work-order tables), `0004` (Phase 6
+locations/assets/PM), and `0006` (Phase 7 automation/notifications) are
+generated and PGlite-tested locally but **not yet applied live** — this
+sandbox cannot resolve Neon hosts (see Blocked).
 The live storage byte round-trip
 and `db:ping` remain blocked only by this sandbox's DNS (see Blocked).
 Nothing is deployed. Email delivery is deliberately not configured in
@@ -326,6 +327,18 @@ entry point.
   servers (sandbox cannot reach Neon-backed smoke Worker); covered
   locally by PGlite store atomicity + route security tests.
 
+### Phase 7 (smart automation, SLA monitoring, escalation, technician recommendations, in-app notifications)
+
+Design contract: `docs/AUTOMATION_ENGINE.md`; decision: ADR-0019 in `docs/DECISIONS.md`. No AI/LLM, no email/SMS/third-party messaging (in-app notifications only).
+
+- [x] Shared: Zod schemas for automation rules, notifications, condition DSL, action types (`schemas/automation.ts`); pure deterministic rule-evaluation lifecycle (`automation-lifecycle.ts`) — match/act/persist separation, no side effects, idempotent action keys; 4 new permission keys seeded to org_admin/facility_manager
+- [x] DB: migration `0006` adds `automation_rules` (trigger/condition/actions/priority/isActive/version/createdBy/updatedBy) and `notifications` (recipient type+id, type, title, body, actionUrl, read status, readAt) tables; SLA columns (`slaDeadlineAt`, `slaState`, `slaPausedAt`, `slaBreachedAt`) on `maintenance_requests` and `work_orders`; forward-only migration; generated and PGlite-tested only (not applied live — sandbox DNS)
+- [x] API: Drizzle + in-memory stores for rules and notifications; automation engine via shared `evaluateRules`; `slaSweep()` detects breaches/escalations idempotently (no silent priority changes, cooldown, dedupe within 24h); rule CRUD + dry-run `/test` + `/sla-sweep` POST (cron/on-demand, bounded batches, tenant isolation); notification list/mark-read/mark-all-read; `persistRuleActions()` wires notify/escalate into request creation (default notify→requester, escalate→target role members); 26 store tests (13 rules + 13 notifications)
+- [x] Frontend: `AutomationRulesPage` (list/create/edit/test/delete rules, JSON condition/actions editor, badge tone by priority, test result panel); `NotificationsPage` (unread badge, mark read, mark all read, empty state); API client functions (rules CRUD, test, SLA sweep, notifications list/mark read/mark all read); route + nav registration (Automation rules → Administration; Notifications → Maintenance); `CardFooter` UI export
+- [x] Tests: API 177 + shared 63 passing; `format:check`, `lint` (via root), `typecheck` all workspaces exit 0; API Wrangler dry-run OK; prettier formatted; `npm audit` unchanged (4 accepted moderate dev-only `esbuild` entries)
+- [~] Live migration application: `0002`→`0006` pending from a DNS-capable environment; PGlite proves embedded-PostgreSQL behavior, MCP proves live schema
+- [~] Playwright E2E for Phase 7 pages not yet executed (sandbox cannot reach Neon-backed smoke Worker); covered locally by PGlite store + route security tests
+
 ## Blocked (environment, not code)
 
 1. **Sandbox DNS cannot resolve Neon hosts.** Node returns `ENOTFOUND` for
@@ -334,9 +347,10 @@ entry point.
    `nslookup 8.8.8.8` resolving and `dns.setServers(['8.8.8.8'])`;
    `example.com`/`console.neon.tech` work. Consequences:
    - `npm run db:ping` from this environment cannot reach Neon
-     (migrations `0000`/`0001` applied via MCP and baselined; Phase 4
-     migration `0002` generated + PGlite-tested but **not applied
-     live** — apply from a DNS-capable environment, then baseline);
+(migrations `0000`/`0001` applied via MCP and baselined; Phase 4
+      migration `0002`, Phase 5 migration `0003`, Phase 6 migration `0004`,
+      and Phase 7 migration `0006` generated + PGlite-tested but **not
+      applied live** — apply from a DNS-capable environment, then baseline);
      PGlite proves embedded-PostgreSQL behavior, MCP proves live schema.
    - `npm run storage:live-test` (signed PUT → HEAD → unsigned-GET
      rejection → presigned GET → DELETE) cannot complete here.
@@ -353,11 +367,11 @@ entry point.
 ## Not started (by design — later phases)
 
 Custom roles/multi-role memberships (Phase 3 follow-on per ADR-0016,
-unscheduled), automation/notifications + email provider
-
-- invitations (Phase 7), analytics (Phase 8), RLS (deferred, ADR-0015),
-  MFA (Phase 9). No fake operational data ships anywhere; future modules
-  render deliberate ComingSoon pages gated by their module permission.
+unscheduled), email provider + invitations (Phase 7 follow-on, requires
+live email provider; Phase 7 automation/notifications use in-app only,
+no email), analytics (Phase 8), RLS (deferred, ADR-0015), MFA (Phase 9).
+No fake operational data ships anywhere; future modules render deliberate
+ComingSoon pages gated by their module permission.
 
 ## Known limitations & unresolved questions
 
@@ -373,13 +387,14 @@ unscheduled), automation/notifications + email provider
 4. **Free-tier figures are a 2026-12-16 snapshot** — re-verify at deploy.
 5. **License TBD** by owner.
 
-## Next step — Phase 7 prerequisites
+## Next step — post-Phase 7
 
 1. From a DNS-capable environment: `db:ping`, `storage:live-test`, and
-   apply + baseline migrations `0002` → `0004` → record live evidence
+   apply + baseline migrations `0002` → `0006` → record live evidence
    (`db:migrate` applies pending migrations; `0000`/`0001` already applied/baselined).
 2. Deploy smoke: Better Auth sign-in under Workers Free CPU limits.
-3. Phase 7: automation rules + notifications + email provider on top of
-   Phase 6 locations/assets/PM tables.
+3. Phase 8: analytics.
 
 **Phase 6 completion statement:** Location, asset, and preventive maintenance modules are implemented and tested locally (Drizzle schema + PGlite-tested migration 0004, API stores + memory stores, frontend pages + jsdom tests, shared Zod contracts), with migration `0001` applied to live Neon and atomicity/isolation proven on a disposable real-Neon branch; the only outstanding evidence is the live storage round-trip, `db:ping` from a DNS-capable host, and Workers CPU behavior on a real deploy — all explicitly blocked/recorded above. Phase 6 is **not** claimed fully verified for deployed guarantees.
+
+**Phase 7 completion statement:** Smart automation, SLA monitoring, escalation workflows, technician recommendations, and in-app notifications are implemented and tested locally (Drizzle migration 0006 + API stores/memory stores/engine/SLA sweep + web UI pages + shared Zod schemas/lifecycle), with all typechecks, tests, prettier, and builds passing; migration `0006` and pending migrations `0002`–`0004` await live application from a DNS-capable environment; Playwright E2E not yet executed (sandbox cannot reach Neon-backed smoke Worker). Phase 7 is **not** claimed fully verified for deployed guarantees until live migration and E2E evidence are obtained.
