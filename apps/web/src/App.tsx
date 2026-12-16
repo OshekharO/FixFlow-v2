@@ -1,5 +1,5 @@
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
-import { BarChart3, CalendarClock, Package } from 'lucide-react';
+import { BarChart3 } from 'lucide-react';
 import { PERMISSIONS } from '@fixflow/shared';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { GuestRoute, ProtectedRoute } from '@/components/ProtectedRoute';
@@ -13,6 +13,9 @@ import RequestDetailPage from '@/routes/requests/RequestDetailPage';
 import WorkOrdersPage from '@/routes/work-orders/WorkOrdersPage';
 import WorkOrderDetailPage from '@/routes/work-orders/WorkOrderDetailPage';
 import TechniciansPage from '@/routes/work-orders/TechniciansPage';
+import LocationsPage from '@/routes/locations/LocationsPage';
+import AssetsPage from '@/routes/assets/AssetsPage';
+import PreventiveMaintenancePage from '@/routes/preventive-maintenance/PreventiveMaintenancePage';
 import NotFoundPage from '@/routes/NotFoundPage';
 import OrganizationPage from '@/routes/OrganizationPage';
 import { ComingSoonPage } from '@/routes/ComingSoonPage';
@@ -47,29 +50,14 @@ const router = createBrowserRouter([
           { path: ROUTES.workOrders, element: <WorkOrdersPage /> },
           { path: ROUTES.workOrderDetail, element: <WorkOrderDetailPage /> },
           { path: ROUTES.technicians, element: <TechniciansPage /> },
+          { path: ROUTES.locations, element: <LocationsPage /> },
           {
             path: ROUTES.assets,
-            element: (
-              <ComingSoonPage
-                title="Assets & Locations"
-                description="The equipment and location hierarchy that requests and work orders attach to."
-                phase="Phase 6"
-                icon={Package}
-                permission={PERMISSIONS.assetsView}
-              />
-            ),
+            element: <AssetsPage />,
           },
           {
             path: ROUTES.preventiveMaintenance,
-            element: (
-              <ComingSoonPage
-                title="Preventive Maintenance"
-                description="Recurring scheduled maintenance generated from preventive schedules."
-                phase="Phase 6"
-                icon={CalendarClock}
-                permission={PERMISSIONS.schedulesManage}
-              />
-            ),
+            element: <PreventiveMaintenancePage />,
           },
           {
             path: ROUTES.reports,

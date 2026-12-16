@@ -16,6 +16,9 @@ import { identityRoutes } from './routes/identity.js';
 import { dashboardRoutes } from './routes/dashboard.js';
 import { requestsRoutes } from './routes/requests.js';
 import { techniciansRoutes, workOrdersRoutes } from './routes/work-orders.js';
+import { locationsRoutes } from './routes/locations.js';
+import { assetsRoutes } from './routes/assets.js';
+import { preventiveMaintenanceRoutes } from './routes/preventive-maintenance.js';
 import { createAuth, type AuthInstance } from './services/auth.js';
 import { DevMailer, type AuthMailer } from './services/mailer.js';
 import { createDrizzleIdentityStore, type IdentityStore } from './services/identity/store.js';
@@ -24,6 +27,12 @@ import {
   createDrizzleWorkOrdersStore,
   type WorkOrdersStore,
 } from './services/work-orders/store.js';
+import { createDrizzleLocationsStore, type LocationsStore } from './services/locations/store.js';
+import { createDrizzleAssetsStore, type AssetsStore } from './services/assets/store.js';
+import {
+  createDrizzlePreventiveMaintenanceStore,
+  type PreventiveMaintenanceStore,
+} from './services/preventive-maintenance/store.js';
 import packageJson from '../package.json' with { type: 'json' };
 
 const APP_VERSION: string = packageJson.version;
@@ -49,7 +58,18 @@ export function dbForUrl(databaseUrl: string): FixFlowDb {
 
 export function defaultDeps(
   mailer: AuthMailer = new DevMailer(true),
-): Required<Pick<AppDeps, 'getStore' | 'getAuth' | 'getRequestsStore' | 'getWorkOrdersStore'>> {
+): Required<
+  Pick<
+    AppDeps,
+    | 'getStore'
+    | 'getAuth'
+    | 'getRequestsStore'
+    | 'getWorkOrdersStore'
+    | 'getLocationsStore'
+    | 'getAssetsStore'
+    | 'getPreventiveMaintenanceStore'
+  >
+> {
   const getStore = (env: AppEnv['Bindings']): IdentityStore | null => {
     if (!env.DATABASE_URL) return null;
     return createDrizzleIdentityStore(dbForUrl(env.DATABASE_URL));
@@ -63,6 +83,23 @@ export function defaultDeps(
   const getWorkOrdersStore = (env: AppEnv['Bindings']): WorkOrdersStore | null => {
     if (!env.DATABASE_URL) return null;
     return createDrizzleWorkOrdersStore(dbForUrl(env.DATABASE_URL));
+  };
+
+  const getLocationsStore = (env: AppEnv['Bindings']): LocationsStore | null => {
+    if (!env.DATABASE_URL) return null;
+    return createDrizzleLocationsStore(dbForUrl(env.DATABASE_URL));
+  };
+
+  const getAssetsStore = (env: AppEnv['Bindings']): AssetsStore | null => {
+    if (!env.DATABASE_URL) return null;
+    return createDrizzleAssetsStore(dbForUrl(env.DATABASE_URL));
+  };
+
+  const getPreventiveMaintenanceStore = (
+    env: AppEnv['Bindings'],
+  ): PreventiveMaintenanceStore | null => {
+    if (!env.DATABASE_URL) return null;
+    return createDrizzlePreventiveMaintenanceStore(dbForUrl(env.DATABASE_URL));
   };
 
   const getAuth = async (c: { env: AppEnv['Bindings'] }): Promise<AuthInstance> => {
@@ -84,7 +121,15 @@ export function defaultDeps(
     }) as AuthInstance;
   };
 
-  return { getStore, getAuth, getRequestsStore, getWorkOrdersStore };
+  return {
+    getStore,
+    getAuth,
+    getRequestsStore,
+    getWorkOrdersStore,
+    getLocationsStore,
+    getAssetsStore,
+    getPreventiveMaintenanceStore,
+  };
 }
 
 export function createApp(deps: AppDeps = {}) {
@@ -94,6 +139,10 @@ export function createApp(deps: AppDeps = {}) {
     getAuth: deps.getAuth ?? prod.getAuth,
     getRequestsStore: deps.getRequestsStore ?? prod.getRequestsStore,
     getWorkOrdersStore: deps.getWorkOrdersStore ?? prod.getWorkOrdersStore,
+    getLocationsStore: deps.getLocationsStore ?? prod.getLocationsStore,
+    getAssetsStore: deps.getAssetsStore ?? prod.getAssetsStore,
+    getPreventiveMaintenanceStore:
+      deps.getPreventiveMaintenanceStore ?? prod.getPreventiveMaintenanceStore,
     resolveUserId: deps.resolveUserId,
     rateLimits: deps.rateLimits,
     now: deps.now,
@@ -168,6 +217,9 @@ export function createApp(deps: AppDeps = {}) {
   app.route('/api/v1/requests', requestsRoutes(resolved));
   app.route('/api/v1/work-orders', workOrdersRoutes(resolved));
   app.route('/api/v1/technicians', techniciansRoutes(resolved));
+  app.route('/api/v1/locations', locationsRoutes(resolved));
+  app.route('/api/v1/assets', assetsRoutes(resolved));
+  app.route('/api/v1/preventive-maintenance', preventiveMaintenanceRoutes(resolved));
   app.route('/api/v1/dev/storage', devStorageRoutes());
 
   app.notFound((c) => c.json(failureBody('not_found', 'Route not found', c.get('requestId')), 404));

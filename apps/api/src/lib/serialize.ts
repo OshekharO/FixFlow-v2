@@ -10,6 +10,13 @@ import type {
   WorkOrderCompletionView,
   WorkOrderView,
 } from '../services/work-orders/store.js';
+import type { LocationView, LocationTreeNodeView } from '../services/locations/store.js';
+import type { AssetView, AssetCategoryView } from '../services/assets/store.js';
+import type {
+  PreventiveMaintenanceView,
+  SlaPolicyView,
+  MaintenanceCategoryView,
+} from '../services/preventive-maintenance/store.js';
 
 export function organizationToJson(org: OrganizationView) {
   return {
@@ -164,5 +171,125 @@ export function workOrderActivityToJson(a: WorkOrderActivityView) {
     actorName: a.actorName,
     metadata: a.metadata,
     createdAt: a.createdAt.toISOString(),
+  };
+}
+
+export function locationToJson(l: LocationView) {
+  return {
+    id: l.id,
+    organizationId: l.organizationId,
+    parentId: l.parentId,
+    type: l.type,
+    name: l.name,
+    code: l.code,
+    description: l.description,
+    isActive: l.isActive,
+    version: l.version,
+    childCount: l.childCount,
+    createdAt: l.createdAt.toISOString(),
+    updatedAt: l.updatedAt.toISOString(),
+  };
+}
+
+export function locationTreeNodeToJson(node: LocationTreeNodeView): LocationTreeNodeView {
+  return {
+    id: node.id,
+    type: node.type,
+    name: node.name,
+    code: node.code,
+    isActive: node.isActive,
+    childCount: node.childCount,
+    children: node.children.map(locationTreeNodeToJson),
+  };
+}
+
+export function assetToJson(a: AssetView) {
+  return {
+    id: a.id,
+    organizationId: a.organizationId,
+    categoryId: a.categoryId,
+    categoryName: a.categoryName,
+    locationId: a.locationId,
+    locationName: a.locationName,
+    name: a.name,
+    assetTag: a.assetTag,
+    serialNumber: a.serialNumber,
+    manufacturer: a.manufacturer,
+    model: a.model,
+    purchaseDate: a.purchaseDate ? a.purchaseDate.toISOString() : null,
+    purchaseCost: a.purchaseCost,
+    warrantyExpiresAt: a.warrantyExpiresAt ? a.warrantyExpiresAt.toISOString() : null,
+    status: a.status,
+    notes: a.notes,
+    createdAt: a.createdAt.toISOString(),
+    updatedAt: a.updatedAt.toISOString(),
+  };
+}
+
+export function assetCategoryToJson(c: AssetCategoryView) {
+  return {
+    id: c.id,
+    organizationId: c.organizationId,
+    name: c.name,
+    description: c.description,
+    isActive: c.isActive,
+    sortOrder: c.sortOrder,
+    createdAt: c.createdAt.toISOString(),
+    updatedAt: c.updatedAt.toISOString(),
+  };
+}
+
+export function preventiveMaintenanceToJson(p: PreventiveMaintenanceView) {
+  return {
+    id: p.id,
+    organizationId: p.organizationId,
+    assetId: p.assetId,
+    assetTag: p.assetTag,
+    assetName: p.assetName,
+    name: p.name,
+    cadence: p.cadence,
+    intervalDays: p.intervalDays,
+    nextDueAt: p.nextDueAt.toISOString(),
+    lastGeneratedAt: p.lastGeneratedAt ? p.lastGeneratedAt.toISOString() : null,
+    categoryId: p.categoryId,
+    categoryName: p.categoryName,
+    slaPolicyId: p.slaPolicyId,
+    slaPolicyName: p.slaPolicyName,
+    isActive: p.isActive,
+    version: p.version,
+    createdAt: p.createdAt.toISOString(),
+    updatedAt: p.updatedAt.toISOString(),
+  };
+}
+
+export function maintenanceCategoryToJson(c: MaintenanceCategoryView) {
+  return {
+    id: c.id,
+    organizationId: c.organizationId,
+    name: c.name,
+    description: c.description,
+    defaultPriority: c.defaultPriority,
+    slaPolicyId: c.slaPolicyId,
+    isActive: c.isActive,
+    sortOrder: c.sortOrder,
+    createdAt: c.createdAt.toISOString(),
+    updatedAt: c.updatedAt.toISOString(),
+  };
+}
+
+export function slaPolicyToJson(p: SlaPolicyView) {
+  return {
+    id: p.id,
+    organizationId: p.organizationId,
+    name: p.name,
+    priority: p.priority,
+    categoryId: p.categoryId,
+    categoryName: p.categoryName,
+    responseHours: p.responseHours,
+    resolutionHours: p.resolutionHours,
+    escalationHours: p.escalationHours,
+    isActive: p.isActive,
+    createdAt: p.createdAt.toISOString(),
+    updatedAt: p.updatedAt.toISOString(),
   };
 }

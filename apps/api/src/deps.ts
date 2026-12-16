@@ -4,6 +4,9 @@ import type { AuthInstance } from './services/auth.js';
 import type { IdentityStore } from './services/identity/store.js';
 import type { RequestsStore } from './services/requests/store.js';
 import type { WorkOrdersStore } from './services/work-orders/store.js';
+import type { LocationsStore } from './services/locations/store.js';
+import type { AssetsStore } from './services/assets/store.js';
+import type { PreventiveMaintenanceStore } from './services/preventive-maintenance/store.js';
 
 /**
  * Dependency injection surface for createApp(). Production defaults are
@@ -17,6 +20,12 @@ export interface AppDeps {
   getRequestsStore?: ((env: AppEnv['Bindings']) => RequestsStore | null) | undefined;
   /** Resolve the work-orders store for this env, or null to fail closed (503). */
   getWorkOrdersStore?: ((env: AppEnv['Bindings']) => WorkOrdersStore | null) | undefined;
+  /** Resolve the locations store for this env, or null to fail closed (503). */
+  getLocationsStore?: ((env: AppEnv['Bindings']) => LocationsStore | null) | undefined;
+  /** Resolve the assets store for this env, or null to fail closed (503). */
+  getAssetsStore?: ((env: AppEnv['Bindings']) => AssetsStore | null) | undefined;
+  /** Resolve the preventive maintenance store for this env, or null to fail closed (503). */
+  getPreventiveMaintenanceStore?: (env: AppEnv['Bindings']) => PreventiveMaintenanceStore | null;
   /** Resolve a Better Auth instance for this request. */
   getAuth?: ((c: Context<AppEnv>) => Promise<AuthInstance> | AuthInstance) | undefined;
   /**

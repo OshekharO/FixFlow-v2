@@ -12,6 +12,7 @@ export const ROUTES = {
   workOrders: '/work-orders',
   workOrderDetail: '/work-orders/:workOrderId',
   technicians: '/technicians',
+  locations: '/locations',
   assets: '/assets',
   preventiveMaintenance: '/preventive-maintenance',
   reports: '/reports',

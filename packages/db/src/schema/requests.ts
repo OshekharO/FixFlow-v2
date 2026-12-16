@@ -8,6 +8,8 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { assets } from './assets.js';
+import { locations } from './locations.js';
 import { organizations, organizationMemberships } from './tenancy.js';
 
 /**
@@ -67,6 +69,8 @@ export const maintenanceRequests = pgTable(
       { onDelete: 'set null' },
     ),
     category: requestCategoryEnum('category').notNull(),
+    locationId: uuid('location_id').references(() => locations.id, { onDelete: 'set null' }),
+    assetId: uuid('asset_id').references(() => assets.id, { onDelete: 'set null' }),
     title: text('title').notNull(),
     description: text('description').notNull(),
     priority: requestPriorityEnum('priority').notNull().default('medium'),
@@ -95,6 +99,8 @@ export const maintenanceRequests = pgTable(
       table.organizationId,
       table.assigneeMembershipId,
     ),
+    index('maintenance_requests_org_location_idx').on(table.organizationId, table.locationId),
+    index('maintenance_requests_org_asset_idx').on(table.organizationId, table.assetId),
   ],
 );
 

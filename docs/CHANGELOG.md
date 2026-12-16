@@ -2,6 +2,18 @@
 
 Format: newest first. Phase-level entries; commit-level detail lives in git history.
 
+## Phase 6 — Location Management, Asset Management, Preventive Maintenance (2026-12-16)
+
+- Design: `docs/PHASE_6_DOMAIN_DESIGN.md`. Six new tables per `docs/DATABASE_DESIGN.md` §8–12, §24: `locations` (self-referencing tree per org, `type` enum organization/building/floor/department/room/area), `asset_categories` + `assets` (asset_tag unique per org, status active→out_of_service→retired terminal), `maintenance_categories`, `sla_policies`, `maintenance_schedules` (cadence weekly/monthly/quarterly/yearly/custom_days, version-guarded).
+- Shared: Zod contracts in `packages/shared/src/schemas/{enums,locations,assets,preventive-maintenance}.ts` + lifecycle rules in `preventive-maintenance-lifecycle.ts`; `LocationTreeNodeShape` recursive via `z.lazy()`; all mutations carry `expectedVersion`; optional nullable fields use `| undefined` per strict TS (`exactOptionalPropertyTypes`).
+- DB: Drizzle schema in `packages/db/src/schema/{locations,assets,preventive-maintenance}.ts`; migration `0004_locations_assets_preventive_maintenance.sql` (generated, PGlite-tested, **not yet applied live**); `requests.ts` gains nullable `location_id`/`asset_id` FKs; `boolean` used instead of `pgBoolean` for `is_active`; partial unique indexes on `(org, code)`/`(org, asset_tag)` in migration SQL.
+- API: Hono routes at `/api/v1/locations`, `/api/v1/assets`, `/api/v1/preventive-maintenance` with `GET`/`POST`/`PATCH`/`DELETE` + tree endpoint for locations + category + SLA policy sub-resources; Drizzle store implementations + in-memory memory stores for tests; single-statement atomic CTE writes (ADR-0015), version-guarded updates (409), non-disclosing 404s, soft-delete on `DELETE`.
+- Frontend: `/locations` (type filter, search, pagination, tree/list toggle), `/assets` (status filter, search, pagination), `/preventive-maintenance` (tabs: schedules/categories/SLA policies; cadence filter, search, pagination); `ComingSoonPage` retained only for `/reports`; navigation sections unchanged (Workspace/Maintenance/Operations).
+- Permissions: `locations.manage` (org_admin, facility_manager), `assets.manage` (org_admin, facility_manager), `assets.view` (all roles), `schedules.manage` (org_admin, facility_manager); matrix updated in `docs/ROLE_PERMISSIONS.md`.
+- Tests: shared 33 new schema tests (locations/assets/PM contracts + enums), db 8 new schema column tests, API 51 new memory-store tests (locations 14, assets 21, PM 16), web 8 new page jsdom tests; root total across all phases; typecheck/lint/format/builds clean; audit unchanged (4 accepted moderate dev-only `esbuild` entries, no new findings).
+- ~ Playwright viewports: pre-existing assertion limitation unchanged (see Phase 5 entry); Phase 6 pages covered by jsdom tests.
+- ~ Browser 18-step Phase 6 integration scenario: not yet executed against live dev servers (sandbox cannot reach Neon-backed smoke Worker); covered locally by PGlite store atomicity + route security tests.
+
 ## Phase 5 — Work orders + technicians module (2026-12-16)
 
 - Design: `docs/WORK_ORDERS.md` + ADR-0018. Conversion-only work orders:

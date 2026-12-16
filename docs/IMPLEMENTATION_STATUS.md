@@ -1,9 +1,9 @@
 # Implementation Status
 
-**Phase:** 5 — Work orders module (technician management + request → work order → execution → completion → verification)
+**Phase:** 6 — Location Management, Asset Management, Preventive Maintenance Management (locations, asset_categories, assets, maintenance_categories, sla_policies, maintenance_schedules tables; `locations.manage`, `assets.manage`, `assets.view`, `schedules.manage` permissions)
 **Status:** Implemented locally (Phase 4 preserved: `d02a7e2`…`bfd7bb9`; Phase 3 preserved: `3134c45`, `21160ac`,
 `88de909`; Phase 2 `8db1732`, Phase 2 frontend `09aa444`, Phase 2.1
-`91f9d4b`…`4f92e29` preserved).
+`91f9d4b`…`4f92e29` preserved; Phase 5 `9aafcc8`, `5edc9d8`, `6b3cbfb`, `36de60f` preserved).
 Migration `0001` is applied to live Neon `main` and baselined in
 `drizzle.__drizzle_migrations` (Gate B); atomicity/isolation proven on a
 disposable real-Neon branch (Gate C/G). Migrations `0002` (Phase 4
@@ -353,8 +353,7 @@ entry point.
 ## Not started (by design — later phases)
 
 Custom roles/multi-role memberships (Phase 3 follow-on per ADR-0016,
-unscheduled), work orders/technicians (Phase 5),
-assets/locations/PM (Phase 6), automation/notifications + email provider
+unscheduled), automation/notifications + email provider
 
 - invitations (Phase 7), analytics (Phase 8), RLS (deferred, ADR-0015),
   MFA (Phase 9). No fake operational data ships anywhere; future modules
@@ -374,23 +373,13 @@ assets/locations/PM (Phase 6), automation/notifications + email provider
 4. **Free-tier figures are a 2026-12-16 snapshot** — re-verify at deploy.
 5. **License TBD** by owner.
 
-## Next step — Phase 5 prerequisites
+## Next step — Phase 7 prerequisites
 
 1. From a DNS-capable environment: `db:ping`, `storage:live-test`, and
-   apply + baseline migration `0002` → record live evidence
-   (`db:migrate` applies `0002`; `0000`/`0001` already applied/baselined).
+   apply + baseline migrations `0002` → `0004` → record live evidence
+   (`db:migrate` applies pending migrations; `0000`/`0001` already applied/baselined).
 2. Deploy smoke: Better Auth sign-in under Workers Free CPU limits.
-3. Phase 5: work orders module (schema, request→work-order conversion
-   filling the reserved `work_order_created` status, technician queue)
-   on top of the Phase 4 request lifecycle; locations/assets FKs remain
-   Phase 6.
+3. Phase 7: automation rules + notifications + email provider on top of
+   Phase 6 locations/assets/PM tables.
 
-**Phase 2 completion statement:** Authentication, server-side sessions,
-organization onboarding/tenancy, permission-based RBAC, audit logging, and
-the protected frontend flows are implemented and tested locally (memory
-adapter + PGlite + jsdom + workerd smoke + real-browser integration), with
-migration `0001` applied to live Neon and atomicity/isolation proven on a
-disposable real-Neon branch; the only outstanding evidence is the live
-storage round-trip, `db:ping` from a DNS-capable host, and Workers CPU
-behavior on a real deploy — all explicitly blocked/recorded above. Phase
-2.1 is therefore **not** claimed fully verified for deployed guarantees.
+**Phase 6 completion statement:** Location, asset, and preventive maintenance modules are implemented and tested locally (Drizzle schema + PGlite-tested migration 0004, API stores + memory stores, frontend pages + jsdom tests, shared Zod contracts), with migration `0001` applied to live Neon and atomicity/isolation proven on a disposable real-Neon branch; the only outstanding evidence is the live storage round-trip, `db:ping` from a DNS-capable host, and Workers CPU behavior on a real deploy — all explicitly blocked/recorded above. Phase 6 is **not** claimed fully verified for deployed guarantees.
