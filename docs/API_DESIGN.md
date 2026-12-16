@@ -115,13 +115,16 @@ Dashboard (**implemented Phase 3**): `GET /dashboard/overview` behind the
 shared `requireAuth -> tenantContext` chain (tenant from the
 `x-organization-id` header; foreign/suspended orgs → non-disclosing 404).
 Returns enveloped `{ organization, membership|null, superAdminView,
-memberCount|null, recentActivity|null }` where `memberCount` requires
+memberCount|null, requestCounts|null, recentActivity|null }` where `memberCount` requires
 `organization.members.read` and `recentActivity` (latest 5 audit rows)
 requires `organization.audit.view` — unauthorized slices are `null`,
-never zeroed or fabricated. Super Admin without membership gets
+never zeroed or fabricated. `requestCounts` (Phase 4) requires
+`requests.view` and counts only caller-visible rows:
+`{open, awaitingReview, inProgress, resolved}` mapped from request
+statuses. Super Admin without membership gets
 `superAdminView: true` with `membership: null` and must select an
 organization explicitly; tenant rows are never aggregated cross-org.
-No operational metrics exist until Phases 4–6 ship their tables.
+No other operational metrics exist until Phases 5–6 ship their tables.
 
 Locations: `GET /locations` (tree or flat list w/ `parentId`), `POST`,
 `PATCH /locations/:id`, `DELETE /locations/:id` (guarded).
@@ -130,14 +133,26 @@ Assets: `GET /assets` (filters: category, location, status, search),
 `POST`, `GET/PATCH/DELETE /assets/:id`, `GET /assets/:id/history`
 (requests + work orders), `GET/POST /asset-categories`.
 
-Maintenance requests:
-`GET /requests` (queue filters: status, priority, category, requester,
-asset, location, overdue), `POST`, `GET /requests/:id` (detail incl.
-comments/history summary), `PATCH /requests/:id` (editable fields only),
-`POST /requests/:id/transitions` `{action, reason?, …}` — actions:
-`submit|start-review|approve|reject|return|cancel|verify|reject-verification`,
-`POST /requests/:id/comments`, `GET /requests/:id/timeline`,
-`GET /requests/:id/comments`, `POST /requests/:id/convert` (→ work order).
+Maintenance requests (**implemented Phase 4**; see
+`docs/MAINTENANCE_REQUESTS.md` + ADR-0017):
+`GET /requests` (filters: status, priority, category, `q` search;
+`limit` default 20/max 100 + `offset`; returns `{items, total, limit,
+offset}` sorted `created_at desc`), `POST`, `GET /requests/:id`
+(detail), `PATCH /requests/:id` (editable fields + required
+`expectedVersion`), `POST /requests/:id/transitions`
+`{action, expectedVersion, reason?}` — actions: `start_review`,
+`approve`, `reject`, `return`, `begin_work`, `resolve`, `verify_close`,
+`reject_verification`, `cancel`, `reopen` (pure shared lifecycle matrix;
+insufficient permission → 403, illegal for current status → 409,
+stale version → 409, invisible → non-disclosing 404),
+`POST /requests/:id/assignment` `{assigneeMembershipId|null,
+expectedVersion}`, `GET/POST /requests/:id/comments`,
+`GET /requests/:id/activity` (audit-backed timeline).
+Row visibility: `requests.review` holders (and explicit Super Admin org
+view) see org-wide; others only requests where they are requester or
+assignee. Internal comments require `requests.view_internal_notes`;
+critical priority requires `requests.change_priority`.
+Phase 5: `POST /requests/:id/convert` (→ work order).
 
 Work orders:
 `GET /work-orders` (filters: status, assignee, asset, overdue, mine=true),

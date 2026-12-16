@@ -2,6 +2,39 @@
 
 Format: newest first. Phase-level entries; commit-level detail lives in git history.
 
+## Phase 4 — Maintenance requests module (2026-12-16)
+
+- Design: `docs/MAINTENANCE_REQUESTS.md` + ADR-0017. Controlled category
+  enum (no per-org table), named lifecycle actions with pure shared
+  rules, per-org `REQ-000001` numbering, audit-backed activity (no
+  separate history table; comment bodies never in audit metadata).
+  Existing priority/status enums reconciled (`normal→medium`,
+  `urgent→critical`, `resolved→completed_pending_verification`,
+  `closed→verified_closed`); `work_order_created` stays reserved for
+  Phase 5.
+- Shared: request/comment/activity/list Zod contracts, lifecycle +
+  visibility predicates, six new permission keys (`requests.approve`,
+  `requests.reject`, `requests.assign`, `requests.change_priority`,
+  `requests.reopen`, `requests.view_internal_notes`; technician also
+  granted `requests.update` under the assignee row rule), dashboard
+  `requestCounts` slice.
+- DB: migration `0002` (generated, PGlite-tested, **not yet applied
+  live**) adds `maintenance_requests`, `maintenance_request_comments`,
+  `organization_request_counters`. Atomic counter+insert+audit via
+  single-statement CTE (ADR-0015); version-guarded writes.
+- API: `GET/POST /api/v1/requests`, `GET/PATCH /requests/:id`,
+  `POST /requests/:id/transitions`, `POST /requests/:id/assignment`,
+  `GET/POST /requests/:id/comments`, `GET /requests/:id/activity`.
+  Row-level visibility, non-disclosing 404s, 403-vs-409 transition
+  classification, internal-comment filtering, scoped dashboard counts.
+- Frontend: `/requests` queue, `/requests/new`, `/requests/:requestId`
+  detail (edit, lifecycle actions, assignment, comments, activity);
+  dashboard request-count cards. Org-scoped query keys throughout.
+- Tests: API 76, web 25, shared 18, db 1; Playwright viewports 6/6;
+  browser integration 5/5 incl. multi-role lifecycle (internal note
+  invisible to requester). Typecheck/lint/format/builds clean; audit
+  unchanged (4 accepted moderate dev-only `esbuild`).
+
 ## Phase 3 — Application dashboard, navigation & role-aware workspace (2026-12-16)
 
 - Shell: grouped permission-filtered sidebar navigation (Workspace /

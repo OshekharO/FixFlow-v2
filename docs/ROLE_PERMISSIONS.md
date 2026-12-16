@@ -66,6 +66,17 @@ Naming: `resource.action`. Wildcards are **not** used; grants are explicit.
 - `requests.cancel` — cancel (own, or any with `requests.review`)
 - `requests.comment` — public/internal commenting per visibility rules
 - `requests.verify` — verify completion + feedback (requester of that request)
+- Phase 4 additions (`docs/MAINTENANCE_REQUESTS.md`, ADR-0017):
+  `requests.approve` / `requests.reject` — lifecycle decisions;
+  `requests.assign` — assign/unassign (target must be active same-org
+  `technician|facility_manager|org_admin`); `requests.change_priority` —
+  required to set `critical` priority; `requests.reopen` — reopen a
+  rejected request; `requests.view_internal_notes` — see/create internal
+  comments (author always sees own). Org Admin + Facility Manager hold
+  all six; Requester holds `requests.reopen` only (plus pre-existing
+  `requests.verify`); Technician holds none of the six but does hold
+  `requests.update` under the assignee row rule; Super Admin org
+  permissions include `requests.view` only (read-only operations).
 - `attachments.upload`, `attachments.download` — file access (still
   authorized per entity + tenant in handler)
 
@@ -120,12 +131,18 @@ addition to the permission.
 | assets.manage                   | ✓*          | ✓         | ✓            | —                           | —                           |
 | assets.view                     | ✓           | ✓         | ✓            | ✓                           | ✓                           |
 | requests.create                 | —           | ✓         | ✓            | ✓                           | ✓                           |
-| requests.view                   | ✓*          | ✓         | ✓            | (assigned WO's request)     | (own)                       |
-| requests.update                 | —           | ✓         | ✓            | —                           | (own draft/submitted)       |
+| requests.view                   | ✓*          | ✓         | ✓            | (assigned)                  | (own)                       |
+| requests.update                 | —           | ✓         | ✓            | (assigned)                  | (own draft/submitted)       |
 | requests.review                 | —           | ✓         | ✓            | —                           | —                           |
 | requests.cancel                 | —           | ✓         | ✓            | —                           | (own, pre-approval)         |
 | requests.comment                | —           | ✓         | ✓            | (assigned)                  | (own)                       |
 | requests.verify                 | —           | ✓         | ✓†           | —                           | (own)                       |
+| requests.approve                | —           | ✓         | ✓            | —                           | —                           |
+| requests.reject                 | —           | ✓         | ✓            | —                           | —                           |
+| requests.assign                 | —           | ✓         | ✓            | —                           | —                           |
+| requests.change_priority        | —           | ✓         | ✓            | —                           | —                           |
+| requests.reopen                 | —           | ✓         | ✓            | —                           | (own)                       |
+| requests.view_internal_notes    | —           | ✓         | ✓            | —                           | —                           |
 | attachments.upload              | —           | ✓         | ✓            | ✓ (assigned WO)             | ✓ (own request)             |
 | attachments.download            | ✓*          | ✓         | ✓            | (assigned)                  | (own)                       |
 | work_orders.create              | —           | ✓         | ✓            | —                           | —                           |
@@ -160,8 +177,9 @@ when the requester is unavailable; the requester is the primary verifier.
   orders with an active assignment to them (or their historical assignments
   read-only after reassignment — Phase 5 decides exact read window).
 - Internal comments (`visibility=internal`) are never returned to
-  requesters/technicians lacking `requests.review`/`work_orders.update`
-  respectively; serialization filters by permission.
+  members lacking `requests.view_internal_notes` (Phase 4: author
+  exception only); serialization filters by permission. Creating an
+  internal comment requires the same permission.
 - Membership suspension immediately revokes access (checked per request
   against live DB state, not cached in the session alone).
 

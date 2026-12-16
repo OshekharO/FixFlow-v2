@@ -152,6 +152,36 @@ seed tables land with the Phase 3 identity-admin UI. Invitation tokens are
 likewise deferred (needs the Phase 7 email provider); `invited` membership
 status is reserved but unused in Phase 2.
 
+## ADR-0017 — Phase 4 requests: controlled categories, audit-log timeline, atomic numbering (2026-12-16)
+
+Phase 4 implements `maintenance_requests` as a persisted module without
+reopening the Phase 0 taxonomy tables. Reconciliation choices, recorded
+because DATABASE_DESIGN.md §11-16 describe a broader shape:
+
+- Category is a controlled shared enum (`general`, `plumbing`,
+  `electrical`, `hvac`, `appliance`, `building`, `cleaning`, `safety`,
+  `grounds`, `other`), not a per-org `maintenance_categories` table.
+  Customizable categories arrive with locations/assets work; changing the
+  enum later is a migration plus a shared-schema change, no API break.
+- No `request_status_history` table. The append-only `audit_logs` rows for
+  the request (`entity_type='maintenance_request'`) are the single
+  activity/audit source (created/updated/priority_changed/assigned/
+  assignee_removed/status_changed/comment_added), written in the same
+  CTE statement as each mutation (ADR-0015). Comment audit metadata
+  carries only comment id + visibility, never the body. A dedicated
+  history table can be derived from these rows later if Phase 7/8
+  automation needs richer transition payloads.
+- Numbering: per-org counter row `organization_request_counters`,
+  allocated by atomic upsert `INSERT ... ON CONFLICT DO UPDATE ...
+RETURNING` inside the creation CTE, formatted `REQ-` + zero-padded
+  six-digit sequence, backed by `UNIQUE(organization_id, number)`.
+- Enum shorthand from Phase 0 (`normal`/`urgent`/`resolved`/`closed`)
+  maps onto the shipped shared enums (`medium`/`critical`/
+  `completed_pending_verification`/`verified_closed`). `draft` stays
+  reserved/unused and `work_order_created` stays reserved for Phase 5.
+- No locations/assets FKs, attachments, SLA fields, or soft delete in
+  Phase 4 (deferred per the roadmap split; see MAINTENANCE_REQUESTS.md).
+
 ## Open decisions (owned by later phases, not blockers for Phase 0)
 
 | Decision                                 | Phase | Default if time-box expires         |

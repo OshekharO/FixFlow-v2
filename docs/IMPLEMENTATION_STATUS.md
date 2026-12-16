@@ -1,11 +1,15 @@
 # Implementation Status
 
-**Phase:** 3 — Application dashboard, core navigation & role-aware workspace
-**Status:** Implemented locally (Phase 3 commits pending; Phase 2 `8db1732`,
-Phase 2 frontend `09aa444`, Phase 2.1 `91f9d4b`…`4f92e29` preserved).
+**Phase:** 4 — Maintenance requests module
+**Status:** Implemented locally (Phase 3 preserved: `3134c45`, `21160ac`,
+`88de909`; Phase 2 `8db1732`, Phase 2 frontend `09aa444`, Phase 2.1
+`91f9d4b`…`4f92e29` preserved).
 Migration `0001` is applied to live Neon `main` and baselined in
 `drizzle.__drizzle_migrations` (Gate B); atomicity/isolation proven on a
-disposable real-Neon branch (Gate C/G). The live storage byte round-trip
+disposable real-Neon branch (Gate C/G). Migration `0002` (Phase 4
+request tables) is generated and PGlite-tested locally but **not yet
+applied live** — this sandbox cannot resolve Neon hosts (see Blocked).
+The live storage byte round-trip
 and `db:ping` remain blocked only by this sandbox's DNS (see Blocked).
 Nothing is deployed. Email delivery is deliberately not configured in
 Phase 2 (ADR-0014).
@@ -203,6 +207,56 @@ DNS; **requires-config** = production email/CPU plan.
       full-suite parallel load; passes alone and on full rerun (exit 0).
       `npm audit`: unchanged 4 moderate dev-only `esbuild` entries.
 
+### Phase 4 (maintenance requests)
+
+Design contract: `docs/MAINTENANCE_REQUESTS.md`; decision: ADR-0017 in
+`docs/DECISIONS.md`. No work orders, preventive maintenance, SLA
+automation, notifications, or analytics (deliberately deferred).
+
+- [x] Shared: controlled category enum; request/comment/activity/list Zod
+      contracts; pure lifecycle rules (`checkTransition`,
+      `getAvailableTransitions`, visibility predicates) in
+      `request-lifecycle.ts`; six new permission keys (`requests.approve`,
+      `requests.reject`, `requests.assign`, `requests.change_priority`,
+      `requests.reopen`, `requests.view_internal_notes`); dashboard
+      contract gains required-nullable `requestCounts`.
+- [x] DB: migration `0002` adds `maintenance_requests`,
+      `maintenance_request_comments`, `organization_request_counters`
+      (12 tables total). Per-org `REQ-000001` numbering via atomic
+      counter upsert inside the same single-statement CTE write as the
+      insert + audit row (ADR-0015 pattern). **Generated and
+      PGlite-tested only; not applied to live Neon** (sandbox DNS).
+- [x] API: `GET/POST /api/v1/requests`, `GET/PATCH /requests/:id`,
+      `POST /requests/:id/transitions`, `POST /requests/:id/assignment`,
+      `GET/POST /requests/:id/comments`, `GET /requests/:id/activity`
+      behind `requireAuth -> tenantContext`. Row-level visibility
+      (org-wide for `requests.review` holders / explicit Super Admin
+      view; otherwise requester-or-assignee), non-disclosing 404 for
+      invisible/foreign/malformed ids, named lifecycle actions with
+      `expectedVersion` optimistic concurrency (403 vs 409
+      classification), internal-comment filtering, audit-backed activity
+      (comment bodies never enter audit metadata). Dashboard
+      `requestCounts` computed over caller-visible rows, `null` without
+      `requests.view`.
+- [x] Frontend: `/requests` queue (search/status/priority filters,
+      pagination), `/requests/new` create form (shared-schema
+      validation, critical priority gated), `/requests/:requestId`
+      detail (edit, matrix-derived lifecycle actions with destructive
+      confirmation, assignment panel, comments, activity timeline);
+      dashboard request-count cards when the slice is present. All
+      query keys include the organization id.
+- [x] Tests: shared 18 (lifecycle matrix/visibility/schemas), API 76
+      (route security + lifecycle 10, PGlite store atomicity 3),
+      web 25 (jsdom page tests 9), db 1; Playwright viewports 6/6;
+      browser integration 5/5 incl. new multi-role lifecycle scenario
+      (requester → manager approve/assign → technician resolve →
+      manager verify-close, internal note invisible to requester).
+      Root totals: API 76, web 25, shared 18, db 1 = 120. `format:check`,
+      `lint`, `typecheck`, and builds all exit 0. API vitest
+      `testTimeout` raised to 30 s (PGlite startup under parallel load;
+      assertions unchanged). `npm audit`: unchanged 4 accepted moderate
+      dev-only `esbuild` entries.
+
 ## Blocked (environment, not code)
 
 1. **Sandbox DNS cannot resolve Neon hosts.** Node returns `ENOTFOUND` for
@@ -211,8 +265,10 @@ DNS; **requires-config** = production email/CPU plan.
    `nslookup 8.8.8.8` resolving and `dns.setServers(['8.8.8.8'])`;
    `example.com`/`console.neon.tech` work. Consequences:
    - `npm run db:ping` from this environment cannot reach Neon
-     (migration `0000`/`0001` both applied via MCP and baselined;
-     PGlite proves embedded-PostgreSQL behavior, MCP proves live schema).
+     (migrations `0000`/`0001` applied via MCP and baselined; Phase 4
+     migration `0002` generated + PGlite-tested but **not applied
+     live** — apply from a DNS-capable environment, then baseline);
+     PGlite proves embedded-PostgreSQL behavior, MCP proves live schema.
    - `npm run storage:live-test` (signed PUT → HEAD → unsigned-GET
      rejection → presigned GET → DELETE) cannot complete here.
    - Wrangler `/ready` here reports `database: error` /
@@ -228,7 +284,7 @@ DNS; **requires-config** = production email/CPU plan.
 ## Not started (by design — later phases)
 
 Custom roles/multi-role memberships (Phase 3 follow-on per ADR-0016,
-unscheduled), requests (Phase 4), work orders/technicians (Phase 5),
+unscheduled), work orders/technicians (Phase 5),
 assets/locations/PM (Phase 6), automation/notifications + email provider
 
 - invitations (Phase 7), analytics (Phase 8), RLS (deferred, ADR-0015),
@@ -241,20 +297,24 @@ assets/locations/PM (Phase 6), automation/notifications + email provider
    logging transport; production requires the Phase 7 provider and flipping
    `requireEmailVerification` on (ADR-0014).
 2. **Interactive transactions + RLS unproven** — `neon-http` has neither;
-   Phase 2 uses single-statement CTEs (ADR-0015). Revisit when Phase 4
-   transitions need multi-caller atomicity beyond one statement.
+   Phase 2/4 use single-statement CTEs (ADR-0015), including Phase 4's
+   atomic counter+insert+audit and version-guarded writes. Revisit when a
+   future phase needs multi-row operations beyond one statement.
 3. **Invitations deferred** — `invited` membership status is reserved/unused
    until Phase 7 email exists (ADR-0016).
 4. **Free-tier figures are a 2026-12-16 snapshot** — re-verify at deploy.
 5. **License TBD** by owner.
 
-## Next step — Phase 4 prerequisites
+## Next step — Phase 5 prerequisites
 
-1. From a DNS-capable environment: `db:ping`, `storage:live-test` → record
-   live evidence (`db:migrate` is a no-op; `0001` already applied/baselined).
+1. From a DNS-capable environment: `db:ping`, `storage:live-test`, and
+   apply + baseline migration `0002` → record live evidence
+   (`db:migrate` applies `0002`; `0000`/`0001` already applied/baselined).
 2. Deploy smoke: Better Auth sign-in under Workers Free CPU limits.
-3. Phase 4: maintenance requests module (schema, transitions, queue UI)
-   on top of the Phase 3 shell/routes; locations/categories per roadmap.
+3. Phase 5: work orders module (schema, request→work-order conversion
+   filling the reserved `work_order_created` status, technician queue)
+   on top of the Phase 4 request lifecycle; locations/assets FKs remain
+   Phase 6.
 
 **Phase 2 completion statement:** Authentication, server-side sessions,
 organization onboarding/tenancy, permission-based RBAC, audit logging, and
