@@ -13,6 +13,7 @@ import { AppError, failureBody, successBody } from './lib/errors.js';
 import { health } from './routes/health.js';
 import { devStorageRoutes } from './routes/dev-storage.js';
 import { identityRoutes } from './routes/identity.js';
+import { dashboardRoutes } from './routes/dashboard.js';
 import { createAuth, type AuthInstance } from './services/auth.js';
 import { DevMailer, type AuthMailer } from './services/mailer.js';
 import { createDrizzleIdentityStore, type IdentityStore } from './services/identity/store.js';
@@ -144,6 +145,7 @@ export function createApp(deps: AppDeps = {}) {
 
   app.route('/api/v1', health);
   app.route('/api/v1', identityRoutes(resolved));
+  app.route('/api/v1/dashboard', dashboardRoutes(resolved));
   app.route('/api/v1/dev/storage', devStorageRoutes());
 
   app.notFound((c) => c.json(failureBody('not_found', 'Route not found', c.get('requestId')), 404));
