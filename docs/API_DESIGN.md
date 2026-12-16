@@ -67,8 +67,8 @@ No stack traces, SQL, or internal IDs beyond requestId in errors.
 | 500     | `internal_error`                               | Unhandled (logged with requestId)                                                       |
 | 503     | `storage_unavailable` / `database_unavailable` | Dependency degraded (e.g. Neon quota suspend)                                           |
 
-Error code catalog is finalized in Phase 2 alongside auth; codes above are
-the Phase 0 baseline and evolve additively.
+Error code catalog finalized in Phase 2 alongside auth (incl.
+`auth_not_configured`); codes evolve additively only.
 
 ## 4. Pagination, filtering, sorting
 
@@ -91,17 +91,25 @@ error normalization.
 
 ## 6. Planned endpoints by module
 
-Auth/session (provider-shaped; final paths set in Phase 2 spike):
-`POST /auth/sign-in`, `POST /auth/sign-up` (if self-registration of orgs
-enabled — default: admin-provisioned accounts, sign-up disabled),
-`POST /auth/sign-out`, `GET /auth/session`, `POST /auth/password/forgot`,
-`POST /auth/password/reset`, `POST /auth/email/verify`.
+Auth/session (**implemented Phase 2**, Better Auth-shaped, ADR-0014):
+`POST /api/v1/auth/sign-up/email`, `POST /api/v1/auth/sign-in/email`,
+`POST /api/v1/auth/sign-out`, `POST /api/v1/auth/request-password-reset`,
+`POST /api/v1/auth/reset-password`, `POST /api/v1/auth/send-verification-email`,
+`GET /api/v1/auth/verify-email`; plus our enveloped `GET /api/v1/me`
+(current user + memberships). Self-registration is enabled (Phase 0's
+admin-provisioned default superseded): anyone may register, then create an
+organization (becoming its `org_admin`) or be expected to join via a future
+invitation flow (Phase 7 email).
 
-Organizations & memberships:
-`GET/POST /organizations` (platform), `GET/PATCH /organizations/:id`,
-`GET/POST /organizations/:id/members`, `PATCH /organizations/:id/members/:membershipId`
-(suspend/activate), `GET/PUT /organizations/:id/settings`,
-`GET/POST /roles`, `PATCH /roles/:id`, `POST /memberships/:id/roles`.
+Organizations & memberships (**implemented Phase 2 subset**; tenant taken
+from the `x-organization-id` header, never a client-trusted path id):
+`POST/GET /organizations`, `POST /organizations/switch`,
+`GET/PATCH /organization`, `GET /organization/members`,
+`GET /organization/members/:membershipId`,
+`PATCH /organization/members/:membershipId/role`,
+`POST …/deactivate`, `POST …/reactivate`, `GET /organization/audit`.
+Planned for later phases: `GET/PATCH /organizations/:id` platform surface,
+invitations, `GET/POST /roles`, `PATCH /roles/:id` (custom roles, ADR-0016).
 
 Locations: `GET /locations` (tree or flat list w/ `parentId`), `POST`,
 `PATCH /locations/:id`, `DELETE /locations/:id` (guarded).
@@ -173,9 +181,10 @@ in v1 — well under Neon single-request 5 GiB), allow-listed MIME types
 ## 9. Rate limiting
 
 Per-IP + per-user token buckets at the edge (Phase 2): auth endpoints
-strict (e.g. 10/min/IP with backoff), general API generous (free-tier
-100k req/day budget). `429 rate_limited` + `Retry-After` when exceeded.
-Exact numbers tuned in Phase 2/9 — limits exist from day one on auth.
+strict (implemented defaults: 10/min credential endpoints, 600/min general
+API, `429 rate_limited` + `Retry-After`), general API generous (free-tier
+100k req/day budget). Limits exist from day one on auth; numbers tuned in
+Phase 9.
 
 ## 10. OpenAPI
 

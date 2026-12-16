@@ -10,10 +10,12 @@ maintenance lifecycle:
 3. Work-order execution → 6. Resolution-evidence submission →
 4. Completion verification → 8. Analytics & continuous improvement.
 
-**Current phase: Phase 1 — Application infrastructure (implemented locally).**
-Monorepo, Hono Worker, React SPA shell, shared contracts, DB layer, and the
-Neon storage adapter are in place; live Neon round-trips await a DNS-capable
-run (see `docs/IMPLEMENTATION_STATUS.md`). Phase 2 (auth/tenancy) is next.
+**Current phase: Phase 2 — Authentication & authorization (implemented locally).**
+Self-hosted Better Auth (ADR-0014) with server-side sessions, organization
+tenancy (header-resolved, membership-checked), permission-based RBAC, and
+the protected frontend (login/register/org admin) are in place. Live Neon
+application of migration `0001` and storage round-trips await a DNS-capable
+run (see `docs/IMPLEMENTATION_STATUS.md`). Phase 3 (main app UI) is next.
 
 ## Stack (decided in Phase 0)
 

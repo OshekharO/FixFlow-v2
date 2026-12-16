@@ -167,12 +167,15 @@ when the requester is unavailable; the requester is the primary verifier.
 
 ## Implementation notes
 
-- Permission keys are constants in `packages/shared` (`PERMISSIONS`),
-  seeded into `permissions`/`role_permissions` by migration/seed script.
+- Permission keys are constants in `packages/shared` (`PERMISSIONS`,
+  `ROLE_PERMISSIONS`) resolved in code (ADR-0016). The `permissions` /
+  `role_permissions` / `roles` / `user_roles` tables are deferred to Phase 3
+  with custom roles; Phase 2 memberships carry exactly one org role
+  (`org_admin`, `facility_manager`, `technician`, `requester`).
 - Effective-permission resolution: single query per request (membership →
   roles → permissions), cached in request context only (no cross-request
   cache in v1 — correctness over micro-optimization on free tier).
 - Custom roles: Org Admin creates role → grants subset of catalog →
   assigns to memberships. System roles cannot be deleted; editing them is
-  allowed only for Super Admin (Phase 2 implements seed + admin UI in
-  Phase 3/10 scope).
+  allowed only for Super Admin (Phase 3 scope; Phase 2 ships the seed
+  templates + admin UI for role assignment/deactivation).

@@ -36,6 +36,10 @@ or fallback signer chosen. Exit gate for Phase 2.
 
 ## Phase 2 — Authentication & authorization
 
+**Status:** Implemented locally (2026-12-16; backend `8db1732` + frontend
+Gate F). Decisions ADR-0014/0015/0016. Outstanding evidence: live migration
+`0001` application + Workers CPU smoke (sandbox DNS) — see
+IMPLEMENTATION_STATUS.
 **Objectives:** Real identities, sessions, tenancy, RBAC enforcement.
 **Scope:** Better Auth spike → managed/self-hosted decision (ARCH §7);
 users/memberships/roles/permissions/user_roles/role_permissions/orgs/

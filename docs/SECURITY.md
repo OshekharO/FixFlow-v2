@@ -6,19 +6,23 @@ acceptance gate for later phases references section numbers here.
 
 ## 1. Authentication
 
-- Auth framework per ARCHITECTURE §7 (Better Auth; managed-vs-self-hosted
-  decided by the Phase 2 spike against Workers Free CPU limits). No
-  hand-rolled credential handling.
-- Passwords (if self-hosted): modern KDF (argon2id preferred; bcrypt with
-  cost ≥ 12 or scrypt via WebCrypto where the runtime forces it — spike
-  decides and records the result in DECISIONS.md). Password policy:
-  min 10 chars, breached-password check if provider supports it cheaply.
-- Sessions: server-side, revocable; cookie `HttpOnly; Secure;
-SameSite=Lax` (Strict only if cross-origin flows allow), `Path=/`,
-  absolute expiry ≤ 7 days + idle ≤ 24h sliding (Phase 2 tunes).
-- Account recovery: emailed single-use, expiring (≤ 1h) reset tokens;
-  email verification required before first sign-in for self-registered or
-  invited accounts (invited accounts verify on activation).
+- Auth framework per ARCHITECTURE §7 (resolved Phase 2, ADR-0014):
+  self-hosted Better Auth on Workers with the Drizzle adapter; Neon Managed
+  Better Auth is the recorded fallback if Workers Free CPU (Error 1102)
+  proves unworkable. No hand-rolled credential handling.
+- Passwords: Better Auth hashing (WebCrypto-backed); policy enforced
+  server-side: min 10, max 128 chars.
+- Sessions: server-side Postgres sessions, revocable; cookie `HttpOnly`
+  with `Secure` in production, `SameSite=Lax` (same-site/dev) or
+  `SameSite=None; Secure` (cross-site Pages↔Workers production); 7-day
+  absolute expiry + 24h sliding renewal; cookie cache disabled so
+  deactivation is always live-checked.
+- Account recovery: emailed single-use, expiring (1h) reset tokens
+  (implemented); password reset revokes all sessions. Email verification is
+  **not required in Phase 2** (`requireEmailVerification: false`) because no
+  production mailer is configured yet — Phase 7 must wire a provider and
+  flip this on before production (invited accounts will verify on
+  activation).
 - Admin account management: Org Admins invite/suspend members; suspension
   revokes sessions immediately (live DB check per request, ARCHITECTURE §6
   / ROLE_PERMISSIONS). Super Admin can disable any user platform-wide.

@@ -39,11 +39,12 @@ Global identities (a person may belong to several organizations).
 Columns: `id`, `email citext UNIQUE NOT NULL`, `name text NOT NULL`,
 `avatar_key text NULL` (storage object key), `email_verified_at timestamptz
 NULL`, `status enum(active, disabled) DEFAULT 'active'`, `last_login_at`,
-timestamps. Credentials/sessions are owned by the auth provider (Phase 2
-decision) keyed by this `id`; no password column unless self-hosted outcome
-requires it (then provider-managed tables live in the same DB, documented
-in that phase). Deletion: anonymize (name/email scrambled, status
-disabled) to preserve audit history.
+timestamps. Credentials/sessions are owned by Better Auth (Phase 2 outcome,
+ADR-0014): provider tables (`user`, `session`, `account`, `verification`)
+live in this same DB via migration `0001`, with FixFlow extensions
+`platform_role` (`user`/`super_admin`) and `deactivated_at` on the provider
+`user` row — there is no separate FixFlow `users` table. Deletion:
+anonymize (name/email scrambled, status disabled) to preserve audit history.
 
 ### 3. roles
 

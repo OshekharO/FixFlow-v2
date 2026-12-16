@@ -1,8 +1,11 @@
 import { ClipboardList } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { CreateOrganizationForm } from '@/components/CreateOrganizationForm';
 import { ApiStatusCard, DatabaseStatusCard, StorageStatusCard } from '@/components/SystemStatus';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { useSession } from '@/lib/session';
 
 const TOKEN_DEMOS = [
   { label: 'Primary', swatch: 'bg-primary', text: 'text-primary-foreground' },
@@ -12,20 +15,43 @@ const TOKEN_DEMOS = [
 ] as const;
 
 /**
- * Phase 1 verification page: proves web ↔ API ↔ database ↔ storage wiring
- * with live probe results. No operational data is fabricated here.
+ * Signed-in landing: system status probes plus the first-run organization
+ * prompt. No operational data is fabricated here — request/work-order
+ * modules render as roadmap placeholders until their phases ship.
  */
 export default function HomePage() {
+  const { user, organizations } = useSession();
+  const hasNoOrganization = organizations.length === 0;
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <div className="min-w-0">
         <h1 className="text-2xl font-semibold tracking-tight">Welcome to FixFlow</h1>
         <p className="mt-1 max-w-2xl text-sm text-text-secondary">
-          A maintenance request management platform for facility teams. This Phase 1 shell verifies
-          the technical foundation — frontend, API, database, and file storage — before business
-          modules land in later phases.
+          {user ? `Signed in as ${user.name || user.email}. ` : ''}A maintenance request management
+          platform for facility teams. This shell verifies the technical foundation — frontend, API,
+          database, and file storage — before business modules land in later phases.
         </p>
       </div>
+
+      {hasNoOrganization ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Create your organization</CardTitle>
+            <CardDescription>
+              You are not a member of any organization yet. Create one to start — you become its
+              organization admin. Or open{' '}
+              <Link to="/organization" className="text-primary hover:underline">
+                Organization
+              </Link>{' '}
+              for the same form.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="max-w-md">
+            <CreateOrganizationForm />
+          </CardContent>
+        </Card>
+      ) : null}
 
       <section aria-label="System status" className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">

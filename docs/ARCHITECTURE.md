@@ -118,14 +118,11 @@ Database-level enforcement (defense in depth):
   `(organization_id, parent_id)`) so cross-tenant references are impossible
   even if application code errs. Applied to the highest-risk relations
   (requests→locations/assets, work orders→requests/technicians).
-- **PostgreSQL Row-Level Security** is evaluated in Phase 2 as an additional
-  layer: a DB role for the API with RLS policies `organization_id =
-current_setting('app.org_id')`, set per-transaction via `SET LOCAL`.
-  Caveats to verify in the spike: Neon's pooled endpoint (PgBouncer
-  transaction mode) requires `SET LOCAL` inside a transaction — acceptable
-  if every request runs in a transaction; Hyperdrive compatibility likewise.
-  RLS is defense-in-depth; application scoping remains the primary control
-  and is mandatory regardless of the RLS outcome.
+- **PostgreSQL Row-Level Security** was evaluated in Phase 2 and **deferred**
+  (ADR-0015): the pooled `neon-http` driver has no session for `SET LOCAL`.
+  Multi-table writes use single-statement data-modifying CTEs for atomicity;
+  application-level `organization_id` scoping remains the primary boundary
+  and is mandatory regardless of any future RLS layer.
 
 ## 5. Data flows
 
@@ -161,16 +158,22 @@ into this design:
   intervals (notifications, dashboards). Realtime is a paid/complexity
   trade-off deferred until justified.
 
-## 7. Authentication decision (Phase 2 spike, default locked)
+## 7. Authentication decision (resolved in Phase 2 — ADR-0014)
 
-**Decision:** Use **Better Auth** as the auth framework — either Neon
-Managed Better Auth (`@neon/auth`, Free: 60k MAU/project) or self-hosted
-Better Auth on Workers with the Drizzle adapter against our Postgres.
-Phase 2 starts with a time-boxed spike; the fallback is automatic if the
-managed option cannot meet the criteria below. Writing a bespoke auth
-system is rejected.
+**Decision (implemented):** **Self-hosted Better Auth on Workers** with the
+Drizzle adapter against our Postgres (`basePath: /api/v1/auth`), superseding
+ADR-0005's spike framing. Server-side Postgres sessions; HttpOnly cookies;
+7-day absolute + 24h sliding expiry; cookie cache disabled; live
+deactivation checks per request; strict Origin allow-list via Better Auth
+`trustedOrigins` plus our origin guard. Production email delivery is **not**
+configured in Phase 2 (ADR-0014): a Phase 7 provider is required before
+production, and `requireEmailVerification` stays `false` until then so
+sign-in cannot brick. Residual risk: Better Auth password hashing under the
+Workers Free 10 ms CPU budget — monitor for Error 1102 after deploy; the
+fallback is Neon Managed Better Auth behind the same routes/middleware
+(middleware depends only on a `SessionUser` shape, never on auth internals).
 
-Criteria the spike must verify:
+Criteria the spike verified (records in DECISIONS ADR-0014):
 
 1. Runs correctly on Cloudflare Workers Free (10 ms CPU): password hashing
    cost. Argon2/bcrypt in pure JS may blow the CPU budget → prefer
@@ -184,8 +187,9 @@ Criteria the spike must verify:
 5. No payment card required on the chosen free tier.
 
 Hard rules regardless of outcome: sessions are server-side revocable;
-cookies `HttpOnly; Secure; SameSite=Lax` (Strict evaluated if allowance
-permits); mutations require CSRF tokens; all authorization (tenant +
+cookies `HttpOnly; Secure` with `SameSite=Lax` same-site or
+`SameSite=None; Secure` for the cross-site Pages↔Workers production split;
+mutations require CSRF-safe origin checks; all authorization (tenant +
 permission) is enforced in our API middleware, never by the auth library.
 
 ## 8. Error handling & observability
@@ -210,8 +214,9 @@ permission) is enforced in our API middleware, never by the auth library.
 1. S3 presigning from Workers: `@aws-sdk/client-s3` bundle/CPU vs a minimal
    SigV4 signer (e.g. `aws4fetch`). Gate: upload+download round-trip on a
    Neon dev branch within Workers Free CPU limits. (Phase 1)
-2. Better Auth managed-vs-self-hosted on Workers (see §7). (Phase 2)
+2. Better Auth managed-vs-self-hosted on Workers (see §7). (Phase 2 —
+   resolved: self-hosted, ADR-0014; live CPU evidence pending deploy)
 3. RLS with `SET LOCAL` over Neon pooled endpoint + Drizzle transactions.
-   (Phase 2)
+   (Phase 2 — resolved: deferred, ADR-0015; CTE atomicity instead)
 4. Neon Object Storage region of the created project (must be one of the
    four supported regions). (Phase 1, before first bucket)

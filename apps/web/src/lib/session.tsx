@@ -1,0 +1,163 @@
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  switchOrganizationRequestSchema,
+  switchOrganizationResponseSchema,
+  tenantOrganizationResponseSchema,
+  type CurrentUserResponse,
+  type TenantOrganizationResponse,
+} from '@fixflow/shared';
+import { fetchData, mutateData, probeMe } from './api';
+import { signOut as authSignOut } from './auth';
+
+/**
+ * Session + tenant selection context.
+ *
+ * Identity comes from the HttpOnly session cookie via GET /me (ADR-0014) —
+ * never from web storage. The only persisted value is the selected
+ * organization id (a non-secret preference) under `fixflow:org-id`; the
+ * server re-validates membership on every tenant request and on switch.
+ */
+
+const ORG_STORAGE_KEY = 'fixflow:org-id';
+
+export type SessionStatus = 'loading' | 'authed' | 'anon' | 'error';
+
+export interface SessionContextValue {
+  status: SessionStatus;
+  user: CurrentUserResponse['user'] | null;
+  organizations: CurrentUserResponse['organizations'];
+  currentOrg: CurrentUserResponse['organizations'][number] | null;
+  currentOrgId: string | null;
+  tenant: TenantOrganizationResponse | null;
+  permissions: readonly string[];
+  isSuperAdmin: boolean;
+  hasPermission: (permission: string) => boolean;
+  switchOrganization: (organizationId: string) => Promise<void>;
+  signOut: () => Promise<void>;
+  refreshSession: () => Promise<void>;
+}
+
+const SessionContext = createContext<SessionContextValue | null>(null);
+
+function readStoredOrgId(): string | null {
+  try {
+    return window.localStorage.getItem(ORG_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function storeOrgId(id: string | null): void {
+  try {
+    if (id) window.localStorage.setItem(ORG_STORAGE_KEY, id);
+    else window.localStorage.removeItem(ORG_STORAGE_KEY);
+  } catch {
+    // Storage may be unavailable (private mode); selection just won't persist.
+  }
+}
+
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
+  const [storedOrgId, setStoredOrgId] = useState<string | null>(readStoredOrgId);
+
+  const meQuery = useQuery({
+    queryKey: ['me'],
+    queryFn: probeMe,
+    staleTime: 30_000,
+  });
+
+  const me = meQuery.data ?? null;
+  const organizations = useMemo(() => me?.organizations ?? [], [me]);
+
+  const currentOrg = useMemo(() => {
+    const active = organizations.filter((org) => org.status === 'active');
+    return active.find((org) => org.id === storedOrgId) ?? active[0] ?? organizations[0] ?? null;
+  }, [organizations, storedOrgId]);
+
+  const currentOrgId = currentOrg?.id ?? null;
+
+  const tenantQuery = useQuery({
+    queryKey: ['tenant', currentOrgId],
+    queryFn: () =>
+      fetchData('/api/v1/organization', tenantOrganizationResponseSchema, {
+        organizationId: currentOrgId ?? undefined,
+      }),
+    enabled: Boolean(currentOrgId) && meQuery.data !== null && meQuery.data !== undefined,
+    staleTime: 30_000,
+  });
+
+  const refreshSession = useCallback(async () => {
+    await queryClient.invalidateQueries();
+  }, [queryClient]);
+
+  const switchOrganization = useCallback(
+    async (organizationId: string) => {
+      await mutateData('/api/v1/organizations/switch', switchOrganizationResponseSchema, {
+        method: 'POST',
+        body: switchOrganizationRequestSchema.parse({ organizationId }),
+      });
+      setStoredOrgId(organizationId);
+      storeOrgId(organizationId);
+      await queryClient.invalidateQueries();
+    },
+    [queryClient],
+  );
+
+  const signOut = useCallback(async () => {
+    try {
+      await authSignOut();
+    } finally {
+      setStoredOrgId(null);
+      storeOrgId(null);
+      queryClient.removeQueries({ queryKey: ['me'] });
+      queryClient.removeQueries({ queryKey: ['tenant'] });
+      await queryClient.invalidateQueries();
+    }
+  }, [queryClient]);
+
+  const value = useMemo<SessionContextValue>(() => {
+    const tenant = tenantQuery.data ?? null;
+    const permissions = tenant?.permissions ?? [];
+    const status: SessionStatus = meQuery.isPending
+      ? 'loading'
+      : meQuery.isError
+        ? 'error'
+        : me
+          ? 'authed'
+          : 'anon';
+    return {
+      status,
+      user: me?.user ?? null,
+      organizations,
+      currentOrg,
+      currentOrgId,
+      tenant,
+      permissions,
+      isSuperAdmin: me?.user.platformRole === 'super_admin',
+      hasPermission: (permission: string) => permissions.includes(permission),
+      switchOrganization,
+      signOut,
+      refreshSession,
+    };
+  }, [
+    meQuery.isPending,
+    meQuery.isError,
+    me,
+    organizations,
+    currentOrg,
+    currentOrgId,
+    tenantQuery.data,
+    switchOrganization,
+    signOut,
+    refreshSession,
+  ]);
+
+  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+}
+
+export function useSession(): SessionContextValue {
+  const ctx = useContext(SessionContext);
+  if (!ctx) throw new Error('useSession must be used within SessionProvider');
+  return ctx;
+}

@@ -2,6 +2,30 @@
 
 Format: newest first. Phase-level entries; commit-level detail lives in git history.
 
+## Phase 2 — Authentication, sessions, tenancy & RBAC (2026-12-16)
+
+- Decisions: ADR-0014 self-hosted Better Auth on Workers (Drizzle adapter,
+  server-side Postgres sessions, HttpOnly cookies, 7d/24h expiry, no
+  production mailer yet); ADR-0015 single-statement CTE atomicity on
+  `neon-http` (RLS deferred); ADR-0016 roles as code-seeded constants.
+- Shared: permission catalog/role templates, identity + tenant/audit Zod
+  schemas, `auth_not_configured` error code.
+- DB: Better Auth tables + FixFlow extensions and tenancy/audit tables;
+  migration `0001` generated (live application pending DNS-capable run).
+- API: auth factory with audit hooks, mailer port (dev transport only),
+  auth/tenant/permission middleware, origin guard, rate limiting;
+  `/me`, organizations create/list/switch, tenant members/roles/
+  deactivate/reactivate/audit; last-owner guards; cross-tenant `404`.
+- Web: cookie-session auth client (no stored tokens), session context,
+  protected routes, login/register/forgot/reset/verify pages, org switcher,
+  Organization admin page, first-run org creation prompt.
+- Gate A remediation: `drizzle-orm@^0.45.4`, `vitest@^5.1.2`;
+  `npm approve-scripts esbuild workerd`. Remaining 4 moderate `esbuild`
+  audit entries are dev-only (`drizzle-kit` chain, GHSA-67mh-4wv8-2f99) —
+  accepted, documented in IMPLEMENTATION_STATUS.
+- Tests: API 45 (memory-adapter Better Auth + PGlite atomicity), web 9,
+  shared 2, db 1; Playwright viewports 6/6.
+
 ## Phase 1 — Application infrastructure (2026-12-16)
 
 - Scaffolded npm-workspaces monorepo (`apps/web`, `apps/api`,
