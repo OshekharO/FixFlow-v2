@@ -308,7 +308,7 @@ export default {
   async scheduled(
     controller: ScheduledController,
     env: AppEnv['Bindings'],
-    ctx: ExecutionContext,
+    _ctx: ExecutionContext,
   ): Promise<void> {
     const cron = controller.cron;
     const log = (event: string, detail?: unknown) => {

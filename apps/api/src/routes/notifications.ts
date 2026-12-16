@@ -7,7 +7,6 @@ import type { AppEnv } from '../env.js';
 import type { AppDeps } from '../deps.js';
 import { AppError, failureBody, successBody } from '../lib/errors.js';
 import { requireAuth, requirePermission, tenantContext } from '../middleware/auth.js';
-import { clientIp } from '../middleware/rate-limit.js';
 import type { NotificationsStore } from '../services/notifications/store.js';
 
 /**
@@ -36,8 +35,6 @@ const validate = <T extends z.ZodTypeAny>(schema: T) =>
       );
     }
   });
-
-const uuidParam = z.uuid();
 
 function getNotificationsStore(deps: AppDeps, c: Context<AppEnv>): NotificationsStore {
   const store = deps.getNotificationsStore?.(c.env) ?? null;
@@ -126,23 +123,19 @@ export function notificationsRoutes(deps: AppDeps) {
 
   // ---------- Mark all notifications read ----------
 
-  routes.patch(
-    '/mark-all-read',
-    requirePermission(PERMISSIONS.notificationsView),
-    async (c) => {
-      const tenant = c.get('tenant')!;
-      const store = getNotificationsStore(deps, c);
-      const membershipId = tenant.membership?.id ?? null;
-      if (!membershipId) {
-        throw new AppError('forbidden', 'No active membership', 403);
-      }
-      const outcome = await store.markAllRead({
-        organizationId: tenant.organization.id,
-        recipientMembershipId: membershipId,
-      });
-      return c.json(successBody({ count: outcome.count }, c.get('requestId')));
-    },
-  );
+  routes.patch('/mark-all-read', requirePermission(PERMISSIONS.notificationsView), async (c) => {
+    const tenant = c.get('tenant')!;
+    const store = getNotificationsStore(deps, c);
+    const membershipId = tenant.membership?.id ?? null;
+    if (!membershipId) {
+      throw new AppError('forbidden', 'No active membership', 403);
+    }
+    const outcome = await store.markAllRead({
+      organizationId: tenant.organization.id,
+      recipientMembershipId: membershipId,
+    });
+    return c.json(successBody({ count: outcome.count }, c.get('requestId')));
+  });
 
   return routes;
 }

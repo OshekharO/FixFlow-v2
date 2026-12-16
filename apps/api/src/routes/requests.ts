@@ -33,11 +33,7 @@ import {
   workOrderToJson,
 } from '../lib/serialize.js';
 import { getWorkOrdersStore } from './work-orders.js';
-import {
-  createAutomationEngine,
-  type EngineEvaluateResult,
-} from '../services/automation/engine.js';
-import type { NotificationsStore } from '../services/notifications/store.js';
+import { type EngineEvaluateResult } from '../services/automation/engine.js';
 import type {
   MaintenanceRequestView,
   RequestActor,

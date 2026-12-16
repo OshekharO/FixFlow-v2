@@ -1,9 +1,8 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, CheckCircle2, Clock, RefreshCw } from 'lucide-react';
 import {
   PERMISSIONS,
-  notificationListResponseSchema,
   notificationTypeValues,
   type NotificationListResponse,
 } from '@fixflow/shared';
@@ -11,9 +10,8 @@ import { EmptyState } from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input, selectClassName } from '@/components/ui/input';
+import { selectClassName } from '@/components/ui/input';
 import { getNotifications, markAllNotificationsRead, markNotificationRead } from '@/lib/api';
-import { ROUTES } from '@/lib/routes';
 import { useSession } from '@/lib/session';
 
 const PAGE_TITLE = 'Notifications';

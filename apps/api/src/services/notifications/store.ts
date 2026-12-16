@@ -1,12 +1,7 @@
 import { and, count, desc, eq, isNull } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
 import type { FixFlowDb } from '@fixflow/db';
-import { auditLogs, notifications, organizationMemberships, user } from '@fixflow/db';
-import type {
-  MarkNotificationReadRequest,
-  NotificationListResponse,
-  NotificationResponse,
-} from '@fixflow/shared';
+import { notifications, organizationMemberships, user } from '@fixflow/db';
 
 /**
  * Phase 7 notifications persistence port (docs/DEVELOPMENT_ROADMAP.md Phase 7).

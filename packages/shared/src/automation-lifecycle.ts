@@ -6,7 +6,6 @@ import type {
   RuleCondition,
   RuleSubjectRequest,
   RuleSubjectSchedule,
-  RuleSubjectWorkOrder,
   SlaBreachKind,
   SlaPolicySnapshot,
 } from './schemas/automation.js';

@@ -95,7 +95,7 @@ export class MemoryNotificationsStore implements NotificationsStore {
     recipientMembershipId: string;
   }): Promise<{ result: 'updated'; count: number }> {
     let count = 0;
-    for (const [id, n] of this.notifications) {
+    for (const [_id, n] of this.notifications) {
       if (
         n.organizationId === args.organizationId &&
         n.recipientMembershipId === args.recipientMembershipId &&

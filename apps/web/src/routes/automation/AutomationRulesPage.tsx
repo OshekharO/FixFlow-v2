@@ -12,7 +12,6 @@ import {
   Info,
   ClipboardList,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
 import {
   PERMISSIONS,
   automationTriggerValues,
@@ -28,14 +27,12 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/componen
 import { Input, selectClassName } from '@/components/ui/input';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
 import {
-  ApiClientError,
   createAutomationRule,
   deleteAutomationRule,
   getAutomationRules,
   testAutomationRule,
   updateAutomationRule,
 } from '@/lib/api';
-import { ROUTES } from '@/lib/routes';
 import { useSession } from '@/lib/session';
 
 const PAGE_TITLE = 'Automation rules';
@@ -116,7 +113,6 @@ function badgeForPriority(priority: string): BadgeTone {
 
 export default function AutomationRulesPage() {
   const { currentOrgId, currentOrg, hasPermission } = useSession();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const canManage = hasPermission(PERMISSIONS.automationRulesManage);
@@ -148,11 +144,7 @@ export default function AutomationRulesPage() {
     isActive: boolean;
   }>(formDefaults);
 
-  const {
-    data: rulesData,
-    isLoading: rulesLoading,
-    refetch: refetchRules,
-  } = useQuery({
+  const { data: rulesData, isLoading: rulesLoading } = useQuery({
     queryKey: ['automation-rules', currentOrgId],
     queryFn: async () => {
       if (!currentOrgId) throw new Error('No organization selected');
@@ -183,7 +175,7 @@ export default function AutomationRulesPage() {
       ruleId: string;
       body: ReturnType<typeof updateAutomationRuleRequestSchema.parse>;
     }) => updateAutomationRule(currentOrgId ?? '', payload.ruleId, payload.body),
-    onSuccess: async (_, { ruleId }) => {
+    onSuccess: async (_, { ruleId: _ruleId }) => {
       await queryClient.invalidateQueries({ queryKey: ['automation-rules', currentOrgId] });
       setEditingRuleId(null);
     },
@@ -210,13 +202,14 @@ export default function AutomationRulesPage() {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    let condition: unknown = {};
-    let actions: unknown[] = [];
+    let condition: unknown;
+    let actions: unknown[];
     try {
       condition = JSON.parse(form.condition);
       actions = JSON.parse(form.actions);
     } catch {
-      // surfaced below
+      console.warn('Invalid JSON in condition/actions fields');
+      return;
     }
     const parsed = createAutomationRuleRequestSchema.safeParse({
       name: form.name,
@@ -227,7 +220,6 @@ export default function AutomationRulesPage() {
       isActive: form.isActive,
     });
     if (!parsed.success) {
-      // eslint-disable-next-line no-console
       console.warn('Rule validation failed', parsed.error.flatten());
       return;
     }
@@ -236,12 +228,13 @@ export default function AutomationRulesPage() {
 
   const handleUpdate = async (ruleId: string, event: FormEvent) => {
     event.preventDefault();
-    let condition: unknown = {};
-    let actions: unknown[] = [];
+    let condition: unknown;
+    let actions: unknown[];
     try {
       condition = JSON.parse(form.condition);
       actions = JSON.parse(form.actions);
     } catch {
+      console.warn('Invalid JSON in condition/actions fields');
       return;
     }
     const parsed = updateAutomationRuleRequestSchema.safeParse({

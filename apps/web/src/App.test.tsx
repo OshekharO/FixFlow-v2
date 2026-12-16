@@ -153,6 +153,8 @@ function mockApi({
             // Requester lacks members.read/audit.view: slices are null.
             memberCount: null,
             recentActivity: null,
+            slaMetrics: null,
+            notificationMetrics: null,
             requestCounts: { open: 0, awaitingReview: 0, inProgress: 0, resolved: 0 },
             workOrderCounts: {
               open: 0,
@@ -198,6 +200,8 @@ function mockApi({
                   },
                 ]
               : null,
+            slaMetrics: null,
+            notificationMetrics: null,
           },
         };
 

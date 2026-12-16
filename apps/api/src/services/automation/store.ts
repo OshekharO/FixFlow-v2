@@ -1,12 +1,7 @@
 import { and, count, desc, eq, ilike } from 'drizzle-orm';
 import { SQL, sql } from 'drizzle-orm';
 import type { FixFlowDb } from '@fixflow/db';
-import { automationRules, organizations, user } from '@fixflow/db';
-import type {
-  AutomationRuleResponse,
-  CreateAutomationRuleRequest,
-  UpdateAutomationRuleRequest,
-} from '@fixflow/shared';
+import { automationRules, user } from '@fixflow/db';
 
 /**
  * Phase 7 automation-rules persistence port (docs/DEVELOPMENT_ROADMAP.md Phase 7).
