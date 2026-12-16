@@ -33,6 +33,11 @@ import {
   workOrderToJson,
 } from '../lib/serialize.js';
 import { getWorkOrdersStore } from './work-orders.js';
+import {
+  createAutomationEngine,
+  type EngineEvaluateResult,
+} from '../services/automation/engine.js';
+import type { NotificationsStore } from '../services/notifications/store.js';
 import type {
   MaintenanceRequestView,
   RequestActor,
@@ -78,6 +83,14 @@ function getRequestsStore(deps: AppDeps, c: Context<AppEnv>): RequestsStore {
     throw new AppError('database_unavailable', 'Database is not configured', 503);
   }
   return store;
+}
+
+function getAutomationEngine(deps: AppDeps, c: Context<AppEnv>) {
+  const engine = deps.getAutomationEngine?.(c.env) ?? null;
+  if (!engine) {
+    throw new AppError('database_unavailable', 'Database is not configured', 503);
+  }
+  return engine;
 }
 
 function actorContext(c: Context<AppEnv>): RequestActorContext {
@@ -132,6 +145,84 @@ function mutationOrThrow(
   if (outcome.result === 'updated') return (outcome as { request: MaintenanceRequestView }).request;
   if (outcome.result === 'not_found') throw new AppError('not_found', 'Request not found', 404);
   throw new AppError('conflict', 'Request was changed by someone else. Reload and retry.', 409);
+}
+
+/**
+ * Phase 7: persist notify + escalate actions produced by matched automation
+ * rules as in-app notifications. recipientRole resolves to every active
+ * membership holding that role; a notify action without a recipientRole
+ * defaults to the requester. Escalate actions notify every member of the
+ * target role (facility_manager / org_admin). Technician suggestions are
+ * surfaced server-side only (no auto-assign); they are not persisted here.
+ */
+async function persistRuleActions(
+  deps: AppDeps,
+  c: Context<AppEnv>,
+  tenant: { organization: { id: string }; membership: { id: string } | null },
+  request: MaintenanceRequestView,
+  actor: { userId: string; membershipId: string | null; name: string | null; ipAddress?: string | null },
+  evalResult: EngineEvaluateResult,
+): Promise<void> {
+  const notificationsStore = deps.getNotificationsStore?.(c.env);
+  const identityStore = deps.getStore?.(c.env);
+  if (!notificationsStore || !identityStore) return;
+
+  const members = await identityStore.listMembers(tenant.organization.id);
+  const byRole = new Map<string, Array<{ id: string }>>();
+  for (const m of members) {
+    if (m.status !== 'active') continue;
+    const bucket = byRole.get(m.role) ?? [];
+    bucket.push({ id: m.id });
+    byRole.set(m.role, bucket);
+  }
+  const recipientsForRole = (role: string | undefined): Array<{ id: string }> =>
+    role ? (byRole.get(role) ?? []) : [];
+
+  const baseActor = {
+    userId: actor.userId,
+    membershipId: actor.membershipId ?? null,
+    name: actor.name ?? null,
+    ipAddress: actor.ipAddress ?? null,
+  };
+
+  const requesterId = request.requesterMembershipId;
+
+  for (const action of evalResult.notifyActions) {
+    const recipients =
+      recipientsForRole(action.recipientRole).length > 0
+        ? recipientsForRole(action.recipientRole)
+        : requesterId
+          ? [{ id: requesterId }]
+          : [];
+    for (const recipient of recipients) {
+      await notificationsStore.createNotification({
+        organizationId: tenant.organization.id,
+        recipientMembershipId: recipient.id,
+        type: action.type,
+        title: action.title,
+        body: action.body ?? null,
+        entityType: 'maintenance_request',
+        entityId: request.id,
+        actor: baseActor,
+      });
+    }
+  }
+
+  for (const action of evalResult.escalateActions) {
+    const recipients = recipientsForRole(action.toRole);
+    for (const recipient of recipients) {
+      await notificationsStore.createNotification({
+        organizationId: tenant.organization.id,
+        recipientMembershipId: recipient.id,
+        type: 'sla.escalated',
+        title: `Escalation to ${action.toRole}`,
+        body: action.reason ?? `Request ${request.number ?? request.id} was escalated to ${action.toRole}.`,
+        entityType: 'maintenance_request',
+        entityId: request.id,
+        actor: baseActor,
+      });
+    }
+  }
 }
 
 export function requestsRoutes(deps: AppDeps) {
@@ -205,6 +296,83 @@ export function requestsRoutes(deps: AppDeps) {
         priority: body.priority,
         actor,
       });
+
+      // Phase 7: evaluate automation rules after request creation (optional;
+      // skipped when the engine is not wired, e.g. in tests with memory stores).
+      const subject = {
+        id: created.id,
+        organizationId: created.organizationId,
+        requesterMembershipId: created.requesterMembershipId,
+        assigneeMembershipId: created.assigneeMembershipId ?? null,
+        category: created.category,
+        priority: created.priority,
+        prioritySource: null,
+        status: created.status,
+        source: null,
+        slaPolicyId: null,
+        slaDueAt: null,
+        requestedDueAt: null,
+        createdAt: created.createdAt.toISOString(),
+        updatedAt: created.updatedAt.toISOString(),
+      };
+      let evalResult: EngineEvaluateResult | null = null;
+      try {
+        const engine = getAutomationEngine(deps, c);
+        evalResult = await engine.evaluateRequestRules({
+          organizationId: tenant.organization.id,
+          subject,
+          trigger: 'request_created',
+        });
+      } catch {
+        // Engine not available — continue without automation.
+      }
+
+      // Apply triage changes (set_category / set_priority) if any rule matched.
+      if (evalResult) {
+        const triaged = evalResult.triageApplied as {
+          readonly category: string;
+          readonly priority: string;
+        };
+        const subj = subject as { category: string; priority: string };
+        if (triaged.category !== subj.category || triaged.priority !== subj.priority) {
+          const updated = await store.updateRequest({
+            organizationId: tenant.organization.id,
+            requestId: created.id,
+            patch: {
+              category: triaged.category as never,
+              priority: triaged.priority as never,
+            },
+            expectedVersion: created.version,
+            changedFields: ['category', 'priority'],
+            actor,
+          });
+          // Return the updated view if triage changed something.
+          if (updated.result === 'updated') {
+            await persistRuleActions(
+              deps,
+              c,
+              tenant,
+              updated.request,
+              actor,
+              evalResult,
+            );
+            return c.json(
+              successBody(maintenanceRequestToJson(updated.request), c.get('requestId')),
+              201,
+            );
+          }
+          if (updated.result === 'version_conflict') {
+            throw new AppError(
+              'conflict',
+              'Request was changed by someone else during automation. Reload and retry.',
+              409,
+            );
+          }
+        } else {
+          await persistRuleActions(deps, c, tenant, created, actor, evalResult);
+        }
+      }
+
       return c.json(successBody(maintenanceRequestToJson(created), c.get('requestId')), 201);
     },
   );

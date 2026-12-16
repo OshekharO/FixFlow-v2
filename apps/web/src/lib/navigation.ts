@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Bell,
   Building2,
   CalendarClock,
   ClipboardList,
@@ -7,6 +8,7 @@ import {
   LayoutDashboard,
   Package,
   Users,
+  Zap,
   type LucideIcon,
 } from 'lucide-react';
 import { PERMISSIONS, type PermissionKey } from '@fixflow/shared';
@@ -47,6 +49,12 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         to: ROUTES.requests,
         icon: ClipboardList,
         anyOf: [PERMISSIONS.requestsView],
+      },
+      {
+        label: 'Notifications',
+        to: ROUTES.notifications,
+        icon: Bell,
+        anyOf: [PERMISSIONS.notificationsView],
       },
       {
         label: 'Work Orders',
@@ -101,6 +109,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         to: ROUTES.organization,
         icon: Building2,
         anyOf: [PERMISSIONS.organizationSettingsManage, PERMISSIONS.organizationMembersRead],
+      },
+      {
+        label: 'Automation rules',
+        to: ROUTES.automation,
+        icon: Zap,
+        anyOf: [PERMISSIONS.automationRulesManage, PERMISSIONS.automationRulesTest],
+        phase: 'Phase 7',
       },
     ],
   },

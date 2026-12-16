@@ -1,12 +1,22 @@
 import {
+  automationRuleListResponseSchema,
+  automationRuleResponseSchema,
+  createAutomationRuleRequestSchema,
   currentUserResponseSchema,
   healthResponseSchema,
+  listAutomationRulesQuerySchema,
+  markNotificationReadRequestSchema,
+  notificationListResponseSchema,
   readyResponseSchema,
+  testAutomationRuleRequestSchema,
+  testAutomationRuleResponseSchema,
+  type AutomationRuleResponse,
   type CurrentUserResponse,
   type HealthResponse,
+  type NotificationListResponse,
   type ReadyResponse,
 } from '@fixflow/shared';
-import type { z } from 'zod';
+import { z } from 'zod';
 
 /**
  * API client. Base URL comes from VITE_API_BASE_URL at build time
@@ -129,4 +139,128 @@ export async function probeMe(): Promise<CurrentUserResponse | null> {
     if (err instanceof ApiClientError && err.status === 401) return null;
     throw err;
   }
+}
+
+/* ---------------- Automation rules ---------------- */
+
+export interface AutomationRuleFilters {
+  trigger?: string | undefined;
+  isActive?: boolean | undefined;
+  q?: string | undefined;
+}
+
+export async function getAutomationRules(
+  organizationId: string,
+  filters: AutomationRuleFilters = {},
+): Promise<{ items: AutomationRuleResponse[]; total: number }> {
+  const params = new URLSearchParams();
+  if (filters.trigger) params.set('trigger', filters.trigger);
+  if (filters.isActive !== undefined) params.set('isActive', String(filters.isActive));
+  if (filters.q) params.set('q', filters.q);
+  const path = `/api/v1/automation/rules${params.toString() ? `?${params.toString()}` : ''}`;
+  return fetchData(path, automationRuleListResponseSchema, { organizationId });
+}
+
+export async function createAutomationRule(
+  organizationId: string,
+  body: unknown,
+): Promise<AutomationRuleResponse> {
+  return mutateData('/api/v1/automation/rules', automationRuleResponseSchema, {
+    method: 'POST',
+    body,
+    organizationId,
+  });
+}
+
+export async function updateAutomationRule(
+  organizationId: string,
+  ruleId: string,
+  body: unknown,
+): Promise<AutomationRuleResponse> {
+  return mutateData(`/api/v1/automation/rules/${ruleId}`, automationRuleResponseSchema, {
+    method: 'PATCH',
+    body,
+    organizationId,
+  });
+}
+
+export async function deleteAutomationRule(
+  organizationId: string,
+  ruleId: string,
+): Promise<AutomationRuleResponse> {
+  return mutateData(`/api/v1/automation/rules/${ruleId}`, automationRuleResponseSchema, {
+    method: 'DELETE',
+    organizationId,
+  });
+}
+
+export async function testAutomationRule(
+  body: unknown,
+): Promise<{ matched: boolean; matchedActions: Record<string, unknown>[] }> {
+  return mutateData('/api/v1/automation/rules/test', testAutomationRuleResponseSchema, {
+    method: 'POST',
+    body,
+  });
+}
+
+/* ---------------- SLA sweep ---------------- */
+
+export interface SlaSweepResult {
+  breached: number;
+  escalated: number;
+  notifications: number;
+}
+
+export async function slaSweep(organizationId?: string | undefined): Promise<SlaSweepResult> {
+  const path = organizationId
+    ? `/api/v1/automation/sla-sweep?organizationId=${encodeURIComponent(organizationId)}`
+    : '/api/v1/automation/sla-sweep';
+  return mutateData(
+    path,
+    z.object({
+      breached: z.number().int().nonnegative(),
+      escalated: z.number().int().nonnegative(),
+      notifications: z.number().int().nonnegative(),
+    }),
+    { method: 'POST', organizationId },
+  );
+}
+
+/* ---------------- Notifications ---------------- */
+
+export interface NotificationFilters {
+  includeRead?: boolean | undefined;
+  limit?: number | undefined;
+  offset?: number | undefined;
+}
+
+export async function getNotifications(
+  organizationId: string,
+  filters: NotificationFilters = {},
+): Promise<NotificationListResponse> {
+  const params = new URLSearchParams();
+  if (filters.includeRead === true) params.set('includeRead', 'true');
+  if (filters.limit !== undefined) params.set('limit', String(filters.limit));
+  if (filters.offset !== undefined) params.set('offset', String(filters.offset));
+  const path = `/api/v1/notifications${params.toString() ? `?${params.toString()}` : ''}`;
+  return fetchData(path, notificationListResponseSchema, { organizationId });
+}
+
+export async function markNotificationRead(
+  organizationId: string,
+  notificationId: string,
+): Promise<{ id: string; readAt: string | null }> {
+  return mutateData(
+    `/api/v1/notifications/${notificationId}/read`,
+    z.object({ id: z.string(), readAt: z.string().nullable() }),
+    { method: 'PATCH', body: { notificationId }, organizationId },
+  );
+}
+
+export async function markAllNotificationsRead(organizationId: string): Promise<{ count: number }> {
+  return mutateData(
+    '/api/v1/notifications/mark-all-read',
+    z.object({ count: z.number().int().nonnegative() }),
+    { method: 'POST', organizationId },
+  );
 }

@@ -17,6 +17,8 @@ import LocationsPage from '@/routes/locations/LocationsPage';
 import AssetsPage from '@/routes/assets/AssetsPage';
 import PreventiveMaintenancePage from '@/routes/preventive-maintenance/PreventiveMaintenancePage';
 import NotFoundPage from '@/routes/NotFoundPage';
+import AutomationRulesPage from '@/routes/automation/AutomationRulesPage';
+import NotificationsPage from '@/routes/notifications/NotificationsPage';
 import OrganizationPage from '@/routes/OrganizationPage';
 import { ComingSoonPage } from '@/routes/ComingSoonPage';
 import ForgotPasswordPage from '@/routes/auth/ForgotPasswordPage';
@@ -58,6 +60,14 @@ const router = createBrowserRouter([
           {
             path: ROUTES.preventiveMaintenance,
             element: <PreventiveMaintenancePage />,
+          },
+          {
+            path: ROUTES.automation,
+            element: <AutomationRulesPage />,
+          },
+          {
+            path: ROUTES.notifications,
+            element: <NotificationsPage />,
           },
           {
             path: ROUTES.reports,

@@ -16,6 +16,8 @@ export const ROUTES = {
   assets: '/assets',
   preventiveMaintenance: '/preventive-maintenance',
   reports: '/reports',
+  automation: '/automation',
+  notifications: '/notifications',
 } as const;
 
 /** Concrete detail path for a persisted maintenance request. */
