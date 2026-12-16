@@ -11,8 +11,9 @@ import { defineConfig } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './e2e',
-  testMatch: 'integration-auth.spec.ts',
-  timeout: 90_000,
+  testMatch: /integration-.*\.spec\.ts/,
+  // The Phase 4 multi-role scenario registers three users end to end.
+  timeout: 180_000,
   use: { baseURL: 'http://localhost:5173' },
   webServer: [
     {

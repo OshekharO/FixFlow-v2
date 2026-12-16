@@ -1,5 +1,5 @@
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
-import { BarChart3, CalendarClock, ClipboardList, Hammer, Package, Users } from 'lucide-react';
+import { BarChart3, CalendarClock, Hammer, Package, Users } from 'lucide-react';
 import { PERMISSIONS } from '@fixflow/shared';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { GuestRoute, ProtectedRoute } from '@/components/ProtectedRoute';
@@ -7,6 +7,9 @@ import { AppShell } from '@/layouts/AppShell';
 import { SessionProvider } from '@/lib/session';
 import { ROUTES } from '@/lib/routes';
 import HomePage from '@/routes/HomePage';
+import RequestsPage from '@/routes/requests/RequestsPage';
+import NewRequestPage from '@/routes/requests/NewRequestPage';
+import RequestDetailPage from '@/routes/requests/RequestDetailPage';
 import NotFoundPage from '@/routes/NotFoundPage';
 import OrganizationPage from '@/routes/OrganizationPage';
 import { ComingSoonPage } from '@/routes/ComingSoonPage';
@@ -35,18 +38,9 @@ const router = createBrowserRouter([
         children: [
           { path: ROUTES.overview, element: <HomePage /> },
           { path: ROUTES.organization, element: <OrganizationPage /> },
-          {
-            path: ROUTES.requests,
-            element: (
-              <ComingSoonPage
-                title="Requests"
-                description="Intake, triage, discussion, and verification of maintenance requests submitted by your team."
-                phase="Phase 4"
-                icon={ClipboardList}
-                permission={PERMISSIONS.requestsView}
-              />
-            ),
-          },
+          { path: ROUTES.requests, element: <RequestsPage /> },
+          { path: ROUTES.requestNew, element: <NewRequestPage /> },
+          { path: ROUTES.requestDetail, element: <RequestDetailPage /> },
           {
             path: ROUTES.workOrders,
             element: (

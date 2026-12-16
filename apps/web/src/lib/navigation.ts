@@ -47,7 +47,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         to: ROUTES.requests,
         icon: ClipboardList,
         anyOf: [PERMISSIONS.requestsView],
-        phase: 'Phase 4',
       },
       {
         label: 'Work Orders',

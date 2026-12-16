@@ -153,6 +153,7 @@ function mockApi({
             // Requester lacks members.read/audit.view: slices are null.
             memberCount: null,
             recentActivity: null,
+            requestCounts: { open: 0, awaitingReview: 0, inProgress: 0, resolved: 0 },
           },
         }
       : {
@@ -162,6 +163,9 @@ function mockApi({
             superAdminView: false,
             // Mirror the server: slices are null without the permission.
             memberCount: effectivePermissions.includes('organization.members.read') ? 2 : null,
+            requestCounts: effectivePermissions.includes('requests.view')
+              ? { open: 3, awaitingReview: 1, inProgress: 1, resolved: 1 }
+              : null,
             recentActivity: effectivePermissions.includes('organization.audit.view')
               ? [
                   {

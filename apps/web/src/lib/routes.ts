@@ -7,9 +7,16 @@ export const ROUTES = {
   overview: '/',
   organization: '/organization',
   requests: '/requests',
+  requestNew: '/requests/new',
+  requestDetail: '/requests/:requestId',
   workOrders: '/work-orders',
   technicians: '/technicians',
   assets: '/assets',
   preventiveMaintenance: '/preventive-maintenance',
   reports: '/reports',
 } as const;
+
+/** Concrete detail path for a persisted maintenance request. */
+export function requestDetailPath(requestId: string): string {
+  return `/requests/${requestId}`;
+}

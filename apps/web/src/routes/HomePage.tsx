@@ -1,5 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Building2, CalendarDays, CircleAlert, History, Users } from 'lucide-react';
+import {
+  ArrowRight,
+  Building2,
+  CalendarDays,
+  CircleAlert,
+  ClipboardList,
+  History,
+  Users,
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PERMISSIONS, dashboardOverviewResponseSchema } from '@fixflow/shared';
 import { CreateOrganizationForm } from '@/components/CreateOrganizationForm';
@@ -40,6 +48,23 @@ function DashboardSkeleton() {
   );
 }
 
+function RequestCountCard({ label, value, hint }: { label: string; value: number; hint: string }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <ClipboardList className="size-4 text-primary" aria-hidden />
+          {label}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-1">
+        <p className="text-lg font-semibold">{value}</p>
+        <p className="text-sm text-text-muted">{hint}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
 function ServiceStatus() {
   return (
     <section aria-label="Service status" className="flex min-w-0 flex-col gap-4">
@@ -57,11 +82,11 @@ function ServiceStatus() {
 }
 
 /**
- * Phase 3 dashboard overview. Every number shown comes from persisted
- * records via GET /dashboard/overview (organization, memberships, audit
- * log) — there are no operational metrics yet because the maintenance
- * modules have not shipped, and slices the caller's permissions do not
- * cover render as unavailable rather than as a misleading zero.
+ * Dashboard overview. Every number shown comes from persisted records
+ * via GET /dashboard/overview (organization, memberships, audit log,
+ * and visible maintenance-request counts). Slices the caller's
+ * permissions do not cover render as unavailable rather than as a
+ * misleading zero. Modules that have not shipped show no data.
  */
 export default function HomePage() {
   const { user, organizations, currentOrg, currentOrgId, tenant, isSuperAdmin, hasPermission } =
@@ -91,7 +116,7 @@ export default function HomePage() {
         title="Overview"
         description={
           currentOrg
-            ? `${currentOrg.name} · ${roleLabel(currentOrg.role)} workspace. Maintenance modules arrive in later phases — everything below is live, persisted organization data.`
+            ? `${currentOrg.name} · ${roleLabel(currentOrg.role)} workspace. Everything below is live, persisted organization data.`
             : 'Your FixFlow workspace at a glance.'
         }
       >
@@ -213,6 +238,45 @@ export default function HomePage() {
               </Card>
             </div>
           </section>
+
+          {overview.requestCounts !== null ? (
+            <section aria-label="Request summary" className="min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold">Requests</h2>
+                {hasPermission(PERMISSIONS.requestsView) ? (
+                  <Button variant="secondary" size="sm" asChild>
+                    <Link to={ROUTES.requests}>View requests</Link>
+                  </Button>
+                ) : null}
+              </div>
+              <p className="mt-1 max-w-2xl text-sm text-text-secondary">
+                Counts cover requests visible to you in this organization, from persisted records
+                only.
+              </p>
+              <div className="mt-3 grid min-w-0 grid-cols-2 gap-4 xl:grid-cols-4">
+                <RequestCountCard
+                  label="Open"
+                  value={overview.requestCounts.open}
+                  hint="Submitted, in review, or approved"
+                />
+                <RequestCountCard
+                  label="Awaiting review"
+                  value={overview.requestCounts.awaitingReview}
+                  hint="Under review right now"
+                />
+                <RequestCountCard
+                  label="In progress"
+                  value={overview.requestCounts.inProgress}
+                  hint="Work underway"
+                />
+                <RequestCountCard
+                  label="Resolved"
+                  value={overview.requestCounts.resolved}
+                  hint="Completed, awaiting or past verification"
+                />
+              </div>
+            </section>
+          ) : null}
 
           {canManageOrganization ? (
             <section aria-label="Quick links" className="flex min-w-0 flex-wrap gap-2">

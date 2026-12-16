@@ -73,6 +73,7 @@ for (const width of WIDTHS) {
             },
             superAdminView: false,
             memberCount: 2,
+            requestCounts: { open: 2, awaitingReview: 1, inProgress: 1, resolved: 0 },
             recentActivity: [
               {
                 id: AUDIT_ID,
