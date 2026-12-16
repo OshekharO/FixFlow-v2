@@ -11,6 +11,11 @@ workers_dev = true
 [observability]
 enabled = true
 
+# Scheduled-event cron for SLA sweep (runs every 5 minutes).
+# Triggers the Worker's `scheduled()` handler which runs slaSweep().
+[triggers]
+crons = ["0 */5 * * *"]
+
 # Non-secret configuration. Secrets present in production (set via
 # `wrangler secret put`): DATABASE_URL, AWS_ACCESS_KEY_ID,
 # AWS_SECRET_ACCESS_KEY. AWS_ENDPOINT_URL_S3 / STORAGE_BUCKET / AWS_REGION

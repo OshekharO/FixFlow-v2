@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import app from '../src/index.js';
+import { createApp } from '../src/index.js';
 import { getMemoryStorage } from '../src/services/storage/index.js';
 import type { Bindings } from '../src/env.js';
 
 const baseEnv: Bindings = { APP_ENV: 'development', CORS_ORIGINS: 'http://localhost:5173' };
+
+const app = createApp();
 
 describe('GET /api/v1/health', () => {
   it('returns ok envelope with request id', async () => {

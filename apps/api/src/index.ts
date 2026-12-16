@@ -38,6 +38,8 @@ import {
 import { createDrizzleAutomationRulesStore } from './services/automation/store.js';
 import { createAutomationEngine } from './services/automation/engine.js';
 import { createDrizzleNotificationsStore } from './services/notifications/store.js';
+import { slaSweep } from './services/automation/sla-sweep.js';
+import type { SlaSweepResult } from './services/automation/sla-sweep.js';
 import packageJson from '../package.json' with { type: 'json' };
 
 const APP_VERSION: string = packageJson.version;
@@ -281,4 +283,59 @@ export function createApp(deps: AppDeps = {}) {
   return app;
 }
 
-export default createApp();
+const app = createApp();
+
+/**
+ * Phase 7.1 Cloudflare Worker scheduled-event handler.
+ *
+ * The Worker's `scheduled()` handler runs `slaSweep()` on an explicit cron
+ * schedule so SLA breach detection and escalation fire automatically without
+ * requiring an external cron caller. The HTTP POST endpoint at
+ * `POST /api/v1/automation/rules/sla-sweep` remains available for on-demand
+ * sweeps and for testing.
+ *
+ * Failures are isolated per organization: one org's error does not abort the
+ * sweep for other orgs. Overlapping invocations are safe because
+ * `slaSweep()` checks for an existing `sla.breached` notification before
+ * creating a new one (idempotency key = organization + entity + type).
+ *
+ * Logs a structured execution summary; never logs sensitive data.
+ */
+export default {
+  async fetch(request: Request, env: AppEnv['Bindings'], ctx: ExecutionContext): Promise<Response> {
+    return app.fetch(request, env, ctx);
+  },
+  async scheduled(
+    controller: ScheduledController,
+    env: AppEnv['Bindings'],
+    ctx: ExecutionContext,
+  ): Promise<void> {
+    const cron = controller.cron;
+    const log = (event: string, detail?: unknown) => {
+      console.error(
+        JSON.stringify({
+          ts: new Date().toISOString(),
+          event: 'sla_sweep_scheduled',
+          cron,
+          ...(detail ?? {}),
+        }),
+      );
+    };
+
+    const databaseUrl = env.DATABASE_URL;
+    if (!databaseUrl) {
+      log('skipped_no_database_url');
+      return;
+    }
+
+    try {
+      const result: SlaSweepResult = await slaSweep(databaseUrl, {});
+      log('completed', result);
+    } catch (err) {
+      log('failed', {
+        error: err instanceof Error ? err.message : 'unknown error',
+      });
+      throw err;
+    }
+  },
+};
