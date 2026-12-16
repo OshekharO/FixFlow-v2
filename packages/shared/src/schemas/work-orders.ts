@@ -93,7 +93,7 @@ export const workOrderResponseSchema = z.object({
   version: z.number().int().positive(),
   assigneeMembershipId: z.uuid().nullable(),
   assigneeName: z.string().nullable(),
-  requesterMembershipId: z.uuid().nullable(),
+  requesterMembershipId: z.uuid(),
   requesterName: z.string().nullable(),
   createdByMembershipId: z.uuid(),
   createdByName: z.string().nullable(),
