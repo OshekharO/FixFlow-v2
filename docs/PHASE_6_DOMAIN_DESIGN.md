@@ -200,9 +200,9 @@ maintenance_schedules
 
 ### Generate response
 
-Returns the created work order (from work_orders table) with `source = 'preventive'` metadata. The work order links to the schedule via audit metadata (no dedicated FK column in Phase 6 — see note below).
+Returns the created work order (from work_orders table) with `source = 'preventive_maintenance'` metadata. The work order links to the schedule via `maintenance_schedule_id` FK (added in migration 0005) and `source = 'preventive_maintenance'`; the linkage is also recorded in audit_logs metadata (`scheduleId`, `workOrderId`, `workOrderNumber`, `idempotencyKey`, `dueAt`).
 
-> Note: `work_orders` already has `asset_id` and `location_id` (Phase 5). A `maintenance_schedule_id` FK on `work_orders` is deferred to Phase 7 to avoid schema churn; the linkage is recorded in audit_logs metadata (`scheduleId`, `scheduleName`).
+> Note: `work_orders` already has `asset_id` and `location_id` (Phase 5) plus `maintenance_schedule_id` (migration 0005, Phase 6.1) and `source`. The FK on `maintenance_schedules` uses `ON DELETE set null`.
 
 ## Maintenance requests — location/asset attachment
 

@@ -183,6 +183,13 @@ export const generateOccurrenceRequestSchema = z
   .object({
     expectedVersion: z.number().int().positive(),
     workOrderTitle: z.string().trim().min(1, 'Work order title is required').max(200).optional(),
+    idempotencyKey: z
+      .string()
+      .trim()
+      .min(1, 'Idempotency key must not be empty')
+      .max(255)
+      .optional()
+      .nullable(),
   })
   .strict();
 export type GenerateOccurrenceRequest = z.infer<typeof generateOccurrenceRequestSchema>;

@@ -130,6 +130,7 @@ export interface PreventiveMaintenanceStore {
     scheduleId: string;
     expectedVersion: number;
     workOrderTitle?: string | undefined;
+    idempotencyKey?: string | null | undefined;
     actor: PmActor;
   }): Promise<
     | { result: 'generated'; workOrderId: string; workOrderNumber: string }
@@ -316,6 +317,34 @@ export function createDrizzlePreventiveMaintenanceStore(db: FixFlowDb): Preventi
       categoryName: row.categoryName ?? null,
       slaPolicyName: row.slaPolicyName ?? null,
     } satisfies PreventiveMaintenanceView;
+  }
+
+  async function findOccurrenceByIdempotencyKey(
+    organizationId: string,
+    scheduleId: string,
+    idempotencyKey: string,
+  ): Promise<{ result: 'generated'; workOrderId: string; workOrderNumber: string } | null> {
+    const rows = rowsOf(
+      await db.execute(sql`
+        SELECT al.metadata->>'workOrderId' AS work_order_id,
+               al.metadata->>'workOrderNumber' AS work_order_number
+        FROM audit_logs al
+        WHERE al.entity_type = 'maintenance_schedule'
+          AND al.entity_id = ${scheduleId}
+          AND al.organization_id = ${organizationId}
+          AND al.action = 'occurrence_generated'
+          AND al.metadata->>'idempotencyKey' = ${idempotencyKey}
+        ORDER BY al.created_at DESC
+        LIMIT 1
+      `),
+    );
+    const first = rows[0];
+    if (!first || !first.work_order_id) return null;
+    return {
+      result: 'generated',
+      workOrderId: String(first.work_order_id),
+      workOrderNumber: String(first.work_order_number),
+    };
   }
 
   return {
@@ -507,6 +536,18 @@ export function createDrizzlePreventiveMaintenanceStore(db: FixFlowDb): Preventi
       const schedule = await getOne(args.organizationId, args.scheduleId);
       if (!schedule) return { result: 'not_found' };
       if (schedule.nextDueAt > now) return { result: 'not_due' };
+
+      // Idempotent retry: if a prior generation with this key already produced
+      // a work order for this schedule, return it without mutating anything.
+      if (args.idempotencyKey) {
+        const existing = await findOccurrenceByIdempotencyKey(
+          args.organizationId,
+          args.scheduleId,
+          args.idempotencyKey,
+        );
+        if (existing) return existing;
+      }
+
       // Compute the next due date from the previous due date (schedule.nextDueAt)
       // as the anchor, using calendar-aware math (shared lifecycle), not fixed
       // days from now. This prevents schedule drift when generation is delayed.
@@ -574,7 +615,9 @@ export function createDrizzlePreventiveMaintenanceStore(db: FixFlowDb): Preventi
                    'maintenance_schedule', ${args.scheduleId}::text,
                    jsonb_build_object('workOrderId', inserted_work_order.id::text,
                                       'workOrderNumber', inserted_work_order.number,
-                                      'scheduleId', ${args.scheduleId}::text),
+                                      'scheduleId', ${args.scheduleId}::text,
+                                      'idempotencyKey', COALESCE(${args.idempotencyKey ?? null}::text, NULL),
+                                      'dueAt', ${schedule.nextDueAt.toISOString()}::text),
                    ${args.actor.ipAddress ?? null}, now()
             FROM inserted_work_order
             RETURNING id
@@ -585,6 +628,17 @@ export function createDrizzlePreventiveMaintenanceStore(db: FixFlowDb): Preventi
       );
       const first = rows[0];
       if (!first) {
+        // Version conflict: a concurrent request may have used the same
+        // idempotency key. Re-check before reporting a conflict so an
+        // idempotent retry returns the work order the other request created.
+        if (args.idempotencyKey) {
+          const existing = await findOccurrenceByIdempotencyKey(
+            args.organizationId,
+            args.scheduleId,
+            args.idempotencyKey,
+          );
+          if (existing) return existing;
+        }
         return { result: 'version_conflict' };
       }
       return {

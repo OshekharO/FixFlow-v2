@@ -21,6 +21,7 @@ export class MemoryPreventiveMaintenanceStore implements PreventiveMaintenanceSt
   readonly policies = new Map<string, SlaPolicyView>();
   readonly categoryVersions = new Map<string, number>();
   readonly policyVersions = new Map<string, number>();
+  readonly idempotencyKeys = new Map<string, { workOrderId: string; workOrderNumber: string }>();
 
   private audit(
     organizationId: string,
@@ -181,13 +182,27 @@ export class MemoryPreventiveMaintenanceStore implements PreventiveMaintenanceSt
     | { result: 'version_conflict' }
     | { result: 'not_due' }
   > {
-    const { organizationId, scheduleId, expectedVersion, actor } = args;
+    const { organizationId, scheduleId, expectedVersion, idempotencyKey, actor } = args;
     const existing = this.scheduleOwned(organizationId, scheduleId);
     if (!existing) return { result: 'not_found' };
+
+    // Idempotent retry: if a prior generation with this key already produced
+    // a work order for this schedule, return it without mutating anything.
+    // Checked before version/due so a retry after a successful generation
+    // (which bumped version and advanced nextDueAt) still returns the same WO.
+    if (idempotencyKey) {
+      const prior = this.idempotencyKeys.get(idempotencyKey);
+      if (prior) return { result: 'generated', ...prior };
+    }
+
     if (existing.version !== expectedVersion) return { result: 'version_conflict' };
     const now = new Date();
     if (existing.nextDueAt > now) return { result: 'not_due' };
+
     const nextDueAt = computeNextDueAt(existing.cadence, existing.intervalDays, existing.nextDueAt);
+    const workOrderId = crypto.randomUUID();
+    const workOrderNumber = `WO-${Date.now()}`;
+
     this.schedules.set(scheduleId, {
       ...existing,
       lastGeneratedAt: now,
@@ -195,11 +210,18 @@ export class MemoryPreventiveMaintenanceStore implements PreventiveMaintenanceSt
       version: existing.version + 1,
       updatedAt: now,
     });
-    this.audit(organizationId, scheduleId, 'occurrence.generated', actor, { scheduleId });
+    if (idempotencyKey) {
+      this.idempotencyKeys.set(idempotencyKey, { workOrderId, workOrderNumber });
+    }
+    this.audit(organizationId, scheduleId, 'occurrence.generated', actor, {
+      scheduleId,
+      idempotencyKey,
+      dueAt: existing.nextDueAt.toISOString(),
+    });
     return {
       result: 'generated',
-      workOrderId: crypto.randomUUID(),
-      workOrderNumber: `WO-${Date.now()}`,
+      workOrderId,
+      workOrderNumber,
     };
   }
 

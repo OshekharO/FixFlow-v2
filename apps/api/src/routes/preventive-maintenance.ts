@@ -467,6 +467,7 @@ export function preventiveMaintenanceRoutes(deps: AppDeps) {
         scheduleId: c.req.param('scheduleId'),
         expectedVersion: body.expectedVersion,
         workOrderTitle: body.workOrderTitle,
+        idempotencyKey: body.idempotencyKey ?? null,
         actor: {
           userId: c.get('user')!.id,
           membershipId: tenant.membership?.id ?? null,

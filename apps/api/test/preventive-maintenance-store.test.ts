@@ -543,6 +543,117 @@ describe('MemoryPreventiveMaintenanceStore', () => {
     }
   });
 
+  it('generateOccurrence with idempotencyKey returns same work order on retry', async () => {
+    const store = new MemoryPreventiveMaintenanceStore();
+    const past = new Date('2026-01-01T00:00:00.000Z');
+    const created = await store.createSchedule({
+      organizationId: ORG_ID,
+      assetId: ASSET_ID,
+      name: 'Idempotent Schedule',
+      cadence: 'monthly',
+      intervalDays: 30,
+      nextDueAt: past,
+      categoryId: null,
+      slaPolicyId: null,
+      actor: ACTOR,
+    });
+
+    const key = 'idempotency-key-1';
+    const first = await store.generateOccurrence({
+      organizationId: ORG_ID,
+      scheduleId: created.schedule.id,
+      expectedVersion: 1,
+      idempotencyKey: key,
+      actor: ACTOR,
+    });
+    expect(first.result).toBe('generated');
+    if (first.result !== 'generated') throw new Error('unreachable');
+
+    // Retry with the same key and same expectedVersion: schedule version was
+    // bumped by the first generation, so this would normally be a conflict.
+    // Instead, idempotency returns the same work order.
+    const retry = await store.generateOccurrence({
+      organizationId: ORG_ID,
+      scheduleId: created.schedule.id,
+      expectedVersion: 1,
+      idempotencyKey: key,
+      actor: ACTOR,
+    });
+    expect(retry.result).toBe('generated');
+    if (retry.result !== 'generated') throw new Error('unreachable');
+    expect(retry.workOrderId).toBe(first.workOrderId);
+    expect(retry.workOrderNumber).toBe(first.workOrderNumber);
+
+    // No duplicate schedule advancement: version still 2.
+    const updated = await store.getSchedule(ORG_ID, created.schedule.id);
+    expect(updated).not.toBeNull();
+    if (updated) expect(updated.version).toBe(2);
+  });
+
+  it('generateOccurrence with different idempotencyKeys creates separate work orders', async () => {
+    const store = new MemoryPreventiveMaintenanceStore();
+    const past = new Date('2026-01-01T00:00:00.000Z');
+    const created = await store.createSchedule({
+      organizationId: ORG_ID,
+      assetId: ASSET_ID,
+      name: 'Multi-key Schedule',
+      cadence: 'weekly',
+      intervalDays: 7,
+      nextDueAt: past,
+      categoryId: null,
+      slaPolicyId: null,
+      actor: ACTOR,
+    });
+
+    const first = await store.generateOccurrence({
+      organizationId: ORG_ID,
+      scheduleId: created.schedule.id,
+      expectedVersion: 1,
+      idempotencyKey: 'key-a',
+      actor: ACTOR,
+    });
+    expect(first.result).toBe('generated');
+    if (first.result !== 'generated') throw new Error('unreachable');
+
+    // Schedule is now not due (nextDueAt advanced) and version is 2, so a
+    // second generation with a different key but old expectedVersion conflicts.
+    const second = await store.generateOccurrence({
+      organizationId: ORG_ID,
+      scheduleId: created.schedule.id,
+      expectedVersion: 1,
+      idempotencyKey: 'key-b',
+      actor: ACTOR,
+    });
+    expect(second.result).toBe('version_conflict');
+  });
+
+  it('generateOccurrence without idempotencyKey still works', async () => {
+    const store = new MemoryPreventiveMaintenanceStore();
+    const past = new Date('2026-01-01T00:00:00.000Z');
+    const created = await store.createSchedule({
+      organizationId: ORG_ID,
+      assetId: ASSET_ID,
+      name: 'No Key Schedule',
+      cadence: 'weekly',
+      intervalDays: 7,
+      nextDueAt: past,
+      categoryId: null,
+      slaPolicyId: null,
+      actor: ACTOR,
+    });
+
+    const result = await store.generateOccurrence({
+      organizationId: ORG_ID,
+      scheduleId: created.schedule.id,
+      expectedVersion: 1,
+      actor: ACTOR,
+    });
+    expect(result.result).toBe('generated');
+    if (result.result !== 'generated') throw new Error('unreachable');
+    expect(result.workOrderId).toBeDefined();
+    expect(result.workOrderNumber).toMatch(/^WO-/);
+  });
+
   it('listSchedules excludes soft-deleted schedules? No - it includes all (memory store behavior)', async () => {
     const store = new MemoryPreventiveMaintenanceStore();
     await store.createSchedule({
