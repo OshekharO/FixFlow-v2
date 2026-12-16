@@ -182,6 +182,42 @@ RETURNING` inside the creation CTE, formatted `REQ-` + zero-padded
 - No locations/assets FKs, attachments, SLA fields, or soft delete in
   Phase 4 (deferred per the roadmap split; see MAINTENANCE_REQUESTS.md).
 
+## ADR-0018 — Phase 5 work orders: one per request, atomic conversion, append-only completions (2026-12-16)
+
+Phase 5 (`docs/WORK_ORDERS.md`) extends the Phase 4 request lifecycle
+with a work-order execution layer:
+
+- One work order per approved request, enforced by
+  `UNIQUE(organization_id, request_id)` (`request_id` NOT NULL in
+  Phase 5; standalone/preventive work orders arrive in Phase 6).
+  Conversion is a single CTE statement (ADR-0015): guarded request
+  update `approved -> work_order_created`, conditional counter upsert
+  (`SELECT FROM upd`, so duplicate losers consume no sequence),
+  work-order insert, and both audit rows commit or roll back together.
+  Retries are idempotent: `200` with the existing work order.
+- Work-order statuses are the Phase 1 enum redefined to
+  `open/assigned/in_progress/on_hold/completed_pending_verification/
+verified_closed/cancelled` (the old `draft/scheduled/accepted`
+  values were never used by code). Terminal states never reopen.
+- Completion submissions are an append-only `work_order_completions`
+  table (review outcome + rejection reason recorded on the submission),
+  because rejection/resubmission must preserve evidence; audit metadata
+  carries only ids, never summary/comment bodies (Phase 4 convention).
+- Separation of duties: the assignee may not verify or reject their own
+  completion even with `work_orders.verify`; source requesters keep
+  their Phase 2 `work_orders.verify` grant scoped by visibility.
+- Reassignment is allowed only from `open`/`assigned` (execution
+  continuity); eligibility reuses the Phase 4 assignable role set.
+  Technicians remain memberships with role `technician` (ADR-0016);
+  the directory is derived, with counts from live assignments.
+- One new permission key (`work_orders.cancel`, org_admin +
+  facility_manager); internal work-order comments reuse
+  `requests.view_internal_notes`. Per-org `WO-` counter is a sibling
+  table (`organization_work_order_counters`) because
+  `organization_request_counters` is locked by migration `0002`.
+- Migrations `0002`/`0003` are generated and PGlite-tested only; live
+  application remains pending (sandbox DNS limitation).
+
 ## Open decisions (owned by later phases, not blockers for Phase 0)
 
 | Decision                                 | Phase | Default if time-box expires         |

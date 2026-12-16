@@ -121,10 +121,13 @@ requires `organization.audit.view` — unauthorized slices are `null`,
 never zeroed or fabricated. `requestCounts` (Phase 4) requires
 `requests.view` and counts only caller-visible rows:
 `{open, awaitingReview, inProgress, resolved}` mapped from request
-statuses. Super Admin without membership gets
+statuses. `workOrderCounts` (Phase 5) requires `work_orders.view` and
+counts only caller-visible work-order rows:
+`{open, inProgress, onHold, pendingVerification, unassigned, mine}`.
+Super Admin without membership gets
 `superAdminView: true` with `membership: null` and must select an
 organization explicitly; tenant rows are never aggregated cross-org.
-No other operational metrics exist until Phases 5–6 ship their tables.
+No other operational metrics exist until Phases 6–8 ship their tables.
 
 Locations: `GET /locations` (tree or flat list w/ `parentId`), `POST`,
 `PATCH /locations/:id`, `DELETE /locations/:id` (guarded).
@@ -154,18 +157,42 @@ assignee. Internal comments require `requests.view_internal_notes`;
 critical priority requires `requests.change_priority`.
 Phase 5: `POST /requests/:id/convert` (→ work order).
 
-Work orders:
-`GET /work-orders` (filters: status, assignee, asset, overdue, mine=true),
-`POST`, `GET /work-orders/:id`, `PATCH /work-orders/:id`,
-`POST /work-orders/:id/transitions` — actions:
-`schedule|assign|accept|start|hold|resume|complete|verify|reject-verification|cancel`,
-`POST /work-orders/:id/comments`,
-`GET/POST /work-orders/:id/labor`, `PATCH /work-orders/:id/labor/:laborId`,
-`GET/POST /work-orders/:id/materials`, `DELETE /work-orders/:id/materials/:id`.
+Work orders (**implemented Phase 5**; conversion-only — there is no
+standalone create; see `docs/WORK_ORDERS.md` + ADR-0018):
+`POST /requests/:id/convert` → work order (idempotent: second call
+returns the existing WO, `200`; `WO-`+6-digit number via per-org counter;
+atomic conversion + dual audit rows `request.converted` +
+`work_order.created`); `GET /work-orders` (filters: status, priority,
+assignee, requester, category, `q` search; queue views `mine`/
+`unassigned`/`pending_verification`; `limit` default 20/max 100 +
+`offset`; returns `{items, total, limit, offset}` sorted `created_at
+desc`), `GET /work-orders/:id`, `POST /work-orders/:id/assignment`
+`{assigneeMembershipId|null, expectedVersion}` — target must be active
+same-org membership with role `technician|facility_manager|org_admin`
+(`422` bad target; `409` if WO locked in a non-assignable status),
+`POST /work-orders/:id/transitions`
+`{action, expectedVersion, reason?}` — actions: `start_work|hold|resume`
+(anyone with `work_orders.update` on a visible WO), `verify_close` and
+`reject_verification` (`work_orders.verify`, but the person who submitted
+the completion cannot verify/reject their own — separation of duties,
+403), `cancel` (`work_orders.cancel`, org_admin + facility_manager);
+`GET/POST /work-orders/:id/completion` (submit append-only completion
+evidence `{summary, expectedVersion}` — `work_orders.complete`, assignee
+or assign-holder, only from `in_progress`; list is read-only audit
+evidence; `summary` never enters audit metadata), `GET/POST
+/work-orders/:id/comments` (internal-note filtering), `GET
+/work-orders/:id/activity` (audit-backed timeline). Row visibility:
+`work_orders.view` holders (and explicit Super Admin org view) see
+org-wide; others only WOs where they are assignee or source-requester.
+Stale version → 409; illegal-for-status → 409; insufficient permission →
+403; invisible → non-disclosing 404. Terminal statuses never reopen.
 
-Technicians: `GET /technicians` (+ workload summary), `POST`,
-`GET/PATCH /technicians/:id`, `PUT /technicians/:id/skills`,
-`GET /technicians/:id/assignments`, `GET /technicians/:id/performance`.
+Technicians (**derived, Phase 5**): `GET /technicians` — directory of
+active `organization_memberships` with role `technician` (no separate
+profile/skills/availability table; none recorded), enriched with live
+active/in-progress assignment counts; `technicians.view` required
+(`403` otherwise). No `POST/PATCH/skills/assignments/performance`
+surface — those are Phase 6+.
 
 Attachments: `POST /attachments/initiate`, `POST /attachments/:id/complete`,
 `GET /attachments/:id/download` (→ presigned URL JSON), `DELETE /attachments/:id`.

@@ -88,7 +88,13 @@ Naming: `resource.action`. Wildcards are **not** used; grants are explicit.
 - `work_orders.update` — edit title/schedule/status transitions as allowed
 - `work_orders.assign` — assign/reassign technicians
 - `work_orders.complete` — submit completion + resolution evidence
-- `work_orders.verify` — verify WO completion
+- `work_orders.verify` — verify WO completion (requester of the source
+  request may verify their own request's WO; a facility manager may verify
+  as fallback when the requester is unavailable — the person who submitted
+  the completion can never verify their own completion, separation of
+  duties enforced in the handler)
+- `work_orders.cancel` — cancel a work order (org_admin +
+  facility_manager; terminal, never reopens)
 - `work_orders.labor.record`, `work_orders.materials.record`
 
 **Technicians**
@@ -152,6 +158,7 @@ addition to the permission.
 | work_orders.assign              | —           | ✓         | ✓            | —                           | —                           |
 | work_orders.complete            | —           | ✓         | ✓            | (assigned)                  | —                           |
 | work_orders.verify              | —           | ✓         | ✓            | —                           | (own request's WO)          |
+| work_orders.cancel              | —           | ✓         | ✓            | —                           | —                           |
 | work_orders.labor.record        | —           | ✓         | ✓            | (own records)               | —                           |
 | work_orders.materials.record    | —           | ✓         | ✓            | (assigned WO)               | —                           |
 | technicians.manage              | —           | ✓         | —            | (own profile read)          | —                           |
@@ -207,3 +214,8 @@ when the requester is unavailable; the requester is the primary verifier.
   pages re-check the permission and the API remains authoritative.
   Dashboard slices follow the same rule server-side (`null` when the
   member-read/audit permissions are absent).
+- Technicians are **derived** from active memberships carrying exactly one
+  code-seeded org role (`technician`) per membership (ADR-0016); there is
+  no separate technician profile, skills, availability, location, or rating
+  table in Phase 5. The `GET /technicians` directory returns these derived
+  entries enriched with live active/in-progress assignment counts.

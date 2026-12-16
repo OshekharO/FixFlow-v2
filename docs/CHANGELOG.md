@@ -2,6 +2,78 @@
 
 Format: newest first. Phase-level entries; commit-level detail lives in git history.
 
+## Phase 5 — Work orders + technicians module (2026-12-16)
+
+- Design: `docs/WORK_ORDERS.md` + ADR-0018. Conversion-only work orders:
+  approved request → `POST /api/v1/requests/:requestId/work-order`
+  (exactly once, idempotent retry returns `200` existing `WO-000001`)
+  → lifecycle `open → assigned → in_progress → on_hold →
+completed_pending_verification → verified_closed` (terminal states never
+  reopen; `cancelled` terminal) → assignment → completion (append-only
+  evidence) → manager verification (separation of duties: assignee cannot
+  verify own completion, even with `work_orders.verify`) → rejection with
+  reason returns to `in_progress` → resubmission. `WO-`+6-digit numbering
+  via `organization_work_order_counters` (no `MAX(id)+1`). Atomic
+  conversion + dual audit rows (`request.converted` + `work_order.created`)
+  via single-statement CTE (ADR-0015); `UNIQUE(organization_id,
+request_id)` and `UNIQUE(organization_id, number)`; version-guarded
+  writes; non-disclosing 404s.
+- Shared: `workOrderStatusValues` (7 statuses); new permission
+  `work_orders.cancel` (`org_admin` + `facility_manager`); pure lifecycle
+  rules + visibility/separation-of-duties predicates in
+  `work-order-lifecycle.ts`; Zod contracts for work order / completion /
+  comment / activity / technician directory; dashboard `workOrderCounts`
+  slice (`null` without `work_orders.view`); request contract gains
+  nullable `workOrderId`.
+- DB: migration `0003` (generated, PGlite-tested, **not yet applied
+  live**) adds `work_orders`, `work_order_completions`,
+  `work_order_comments`, `organization_work_order_counters` (16 tables
+  total) plus `work_order_id` on `maintenance_requests`; request history
+  preserved after conversion.
+- API: `GET /api/v1/work-orders` (list + status/priority/assignee/
+  requester/category/search filters + server pagination + counts), `GET
+/api/v1/work-orders/:id`, conversion endpoint, `POST /api/v1/work-
+orders/:id/assignment` (`422` target validation / `409` status lock),
+  `POST /api/v1/work-orders/:id/transitions` (execution walk +
+  `reviewCompletion` for verify/reject), `POST/GET /api/v1/work-
+orders/:id/completion` (summary never in audit metadata), `GET/POST
+/api/v1/work-orders/:id/comments` (internal-note filtering), `GET
+/api/v1/work-orders/:id/activity`, `GET /api/v1/technicians` (derived
+  from role=`technician` memberships + live workload counts; `403`
+  without `technicians.view`). Every endpoint: auth + server tenant
+  context + membership + permission + Zod + envelopes + audit +
+  predictable errors; never trusts browser actor/org/role/permission
+  values.
+- Frontend: Work Orders list (search/status/priority/queue filters
+  incl. `mine`/`unassigned`/`pending_verification`), Work Order detail
+  (matrix-derived actions with destructive confirmation, assignment panel
+  with assignable-roles filter, completion form gated to assignee-or-
+  assign-holder, completions list with Verified/Rejected/Awaiting review,
+  comments with internal-visibility select, audit-backed activity
+  timeline); conversion form on request detail page (`approved` +
+  `workOrdersConvert`) navigating to the new work order; linked work
+  order card/link when `workOrderId` is set; dashboard work-order count
+  cards; Technicians directory (eligibility + workload counts; no
+  invented skills/availability/ratings). Org-scoped query keys; org
+  switches invalidate stale queries.
+- Tests: API 93 (12 route/security + concurrency incl. concurrent
+  conversion exactly-one; 5 PGlite store atomicity incl. FK-rollback and
+  `already_converted` retry), web 35 (10 new work-order page/conversion/
+  directory jsdom tests), shared 31 (work-order lifecycle matrix /
+  separation of duties / visibility / contracts), db 1; root total 160
+  across 20 test files; typecheck/lint/format/builds clean; audit
+  unchanged (4 accepted moderate dev-only `esbuild` entries, no new
+  findings).
+- ~ Playwright viewports: default spec asserts `/persisted membership
+records/i` on `/` — an assertion with no matching rendered component
+  that predates Phase 5; all 6 widths stop there before the overflow
+  check (pre-existing spec limitation, not a Phase 5 regression; Phase 5
+  pages covered by the 10 new jsdom tests).
+- ~ Browser 18-step Phase 5 integration scenario: not yet executed
+  against live dev servers (sandbox cannot reach Neon-backed smoke
+  Worker); covered locally by PGlite store atomicity + route security
+  tests.
+
 ## Phase 4 — Maintenance requests module (2026-12-16)
 
 - Design: `docs/MAINTENANCE_REQUESTS.md` + ADR-0017. Controlled category

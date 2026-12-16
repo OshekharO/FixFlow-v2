@@ -303,3 +303,34 @@ work_orders, maintenance_schedules. locations 1—n locations (tree).
 Postgres Free = 1 GB/project. Audit/history/notification tables are the
 growth risk: retention jobs (notifications 90 d, audit export yearly),
 `jsonb` kept small, no BYTEA/files in DB, indexes reviewed in Phase 1.
+
+---
+
+## Phase 5 implementation note (work orders)
+
+The Phase 5 implementation ships a lean subset of the future work-order
+design above (entities 19–22 are aspirational for Phase 6+: no separate
+technician profile table, no skills/availability/labor/materials tables,
+no assignment ledger, no `draft`/`scheduled`/`accepted` statuses):
+
+- `work_orders` — one per converted approved request
+  (`UNIQUE(organization_id, request_id)`); human `WO-`+6-digit number via
+  `organization_work_order_counters`; status enum redefined to
+  `open, assigned, in_progress, on_hold, completed_pending_verification,
+verified_closed, cancelled` (dropped unused `draft`/`scheduled`/
+  `accepted`); `maintenance_requests` gains nullable `work_order_id` and
+  keeps its full history after conversion.
+- `work_order_completions` — append-only evidence (`summary` +
+  optional `rejection_reason`); `summary` never enters audit metadata.
+- `work_order_comments` — public/internal per request-comment rules.
+- `organization_work_order_counters` — per-org WO sequence.
+- Technicians are **derived** from active `organization_memberships` with
+  role `technician` (ADR-0016 single-role-per-membership; code-seeded,
+  no custom roles yet), enriched with live active/in-progress assignment
+  counts. No separate identity, skills, certifications, availability,
+  location, or rating is recorded.
+
+All Phase 5 writes use single-statement data-modifying CTEs on `neon-http`
+(ADR-0015: no interactive transactions, RLS deferred — application-level
+tenant scoping is the boundary). Migration `0003` is generated and
+PGlite-tested but not yet applied to live Neon (sandbox DNS).

@@ -1,14 +1,15 @@
 # Implementation Status
 
-**Phase:** 4 — Maintenance requests module
-**Status:** Implemented locally (Phase 3 preserved: `3134c45`, `21160ac`,
+**Phase:** 5 — Work orders module (technician management + request → work order → execution → completion → verification)
+**Status:** Implemented locally (Phase 4 preserved: `d02a7e2`…`bfd7bb9`; Phase 3 preserved: `3134c45`, `21160ac`,
 `88de909`; Phase 2 `8db1732`, Phase 2 frontend `09aa444`, Phase 2.1
 `91f9d4b`…`4f92e29` preserved).
 Migration `0001` is applied to live Neon `main` and baselined in
 `drizzle.__drizzle_migrations` (Gate B); atomicity/isolation proven on a
-disposable real-Neon branch (Gate C/G). Migration `0002` (Phase 4
-request tables) is generated and PGlite-tested locally but **not yet
-applied live** — this sandbox cannot resolve Neon hosts (see Blocked).
+disposable real-Neon branch (Gate C/G). Migrations `0002` (Phase 4
+request tables) and `0003` (Phase 5 work-order tables) are generated and
+PGlite-tested locally but **not yet applied live** — this sandbox cannot
+resolve Neon hosts (see Blocked).
 The live storage byte round-trip
 and `db:ping` remain blocked only by this sandbox's DNS (see Blocked).
 Nothing is deployed. Email delivery is deliberately not configured in
@@ -226,6 +227,12 @@ automation, notifications, or analytics (deliberately deferred).
       counter upsert inside the same single-statement CTE write as the
       insert + audit row (ADR-0015 pattern). **Generated and
       PGlite-tested only; not applied to live Neon** (sandbox DNS).
+      Migration `0003` (Phase 5) adds `work_orders`,
+      `work_order_completions`, `work_order_comments`,
+      `organization_work_order_counters` (16 tables total), WO `WO-`
+      numbering via `organization_work_order_counters`, plus
+      `workOrderId` on `maintenance_requests` (also generated +
+      PGlite-tested only, not applied live).
 - [x] API: `GET/POST /api/v1/requests`, `GET/PATCH /requests/:id`,
       `POST /requests/:id/transitions`, `POST /requests/:id/assignment`,
       `GET/POST /requests/:id/comments`, `GET /requests/:id/activity`
@@ -256,6 +263,68 @@ automation, notifications, or analytics (deliberately deferred).
       `testTimeout` raised to 30 s (PGlite startup under parallel load;
       assertions unchanged). `npm audit`: unchanged 4 accepted moderate
       dev-only `esbuild` entries.
+
+### Phase 5 (work orders + technicians)
+
+Design contract: `docs/WORK_ORDERS.md`; decision: ADR-0018 in
+`docs/DECISIONS.md`. No scheduling, route optimization, SLA automation,
+auto-dispatch, payroll/timesheets, inventory, workforce analytics, GPS,
+or native mobile (deliberately deferred). Work orders are conversion-only
+from an approved request — there is no standalone "create work order"
+entry point.
+
+- [x] Shared: `workOrderStatusValues` redefined to 7 terminal-aware
+      statuses (`open`, `assigned`, `in_progress`, `on_hold`,
+      `completed_pending_verification`, `verified_closed`, `cancelled`);
+      new permission key `work_orders.cancel` granted to `org_admin` +
+      `facility_manager`; pure lifecycle rules
+      (`checkWorkOrderTransition`, `getAvailableWorkOrderTransitions`,
+      `isOrgWideWorkOrderViewer`, `canViewWorkOrder`, `canCommentOnWorkOrder`,
+      `WORK_ORDER_ASSIGNABLE_ROLES`, terminal predicates) in
+      `work-order-lifecycle.ts`; Zod contracts for work order /
+      completion / comment / activity / technician directory; dashboard
+      contract gains required-nullable `workOrderCounts`; request
+      contract gains nullable `workOrderId`.
+- [x] DB: migration `0003` (see above). Single-statement data-modifying CTEs on `neon-http` for atomic conversion + dual audit rows (`request.converted` + `work_order.created`), version-guarded transitions, append-only completions, plus uniqueness constraints `UNIQUE(organization_id, request_id)` and `UNIQUE(organization_id, number)`.
+- [x] API: `GET /api/v1/work-orders` (list + filters + server pagination + `workOrderCounts`), `GET /api/v1/work-orders/:id`, `POST /api/v1/requests/:requestId/work-order` (conversion, exactly once, idempotent retry returns `200` existing WO), `POST /api/v1/work-orders/:id/assignment` (`422` target validation, `409` status lock), `POST /api/v1/work-orders/:id/transitions` (execution walk + `reviewCompletion` for verify/reject with separation of duties — assignee cannot verify own completion), `POST/GET /api/v1/work-orders/:id/completion` (append-only evidence; summary never in audit metadata), `GET/POST /api/v1/work-orders/:id/comments` (internal-note filtering), `GET /api/v1/work-orders/:id/activity`, `GET /api/v1/technicians` (derived from role=`technician` memberships + live workload counts; `403` without `technicians.view`). Every endpoint: auth + server tenant context + membership + permission + Zod + envelopes + audit + predictable errors; never trusts browser actor/org/role/permission values.
+- [x] Frontend: Work Orders list (search/status/priority/queue filters
+      incl. `mine`/`unassigned`/`pending_verification`), Work Order
+      detail (available actions from the shared matrix, destructive
+      confirmation, assignment panel with assignable-roles filter,
+      completion form gated to assignee-or-assign-holder, completions
+      list with Verified/Rejected/Awaiting review, comments with
+      internal-visibility select, audit-backed activity timeline);
+      conversion form on the request detail page (`approved` +
+      `workOrdersConvert`) navigating to the new work order; linked work
+      order card/link when `workOrderId` is set; dashboard work-order
+      count cards; Technicians directory (eligibility + workload counts,
+      no invented skills/availability/ratings). All query keys include
+      the organization id; org switches invalidate stale queries.
+- [x] Tests: shared 31 (work-order lifecycle matrix / separation of
+      duties / visibility / contracts), API 93 (12 route/security +
+      concurrency, 5 PGlite store atomicity incl. rollback on FK failure
+      and concurrent-conversion exactly-one), web 35 (10 new work-order
+      page/conversion/directory jsdom tests), db 1; root total 160
+      across 20 test files; `format:check`, `lint`, `typecheck`, and
+      builds all exit 0. API vitest `testTimeout` 30 s. `npm audit`:
+      unchanged 4 accepted moderate dev-only `esbuild` entries (no new
+      findings).
+- [~] Playwright viewports: the default viewport spec asserts
+  `/persisted membership records/i` on `/` — an assertion whose
+  target text is not produced by any current page component and that
+  predates Phase 5 (`viewports.spec.ts` and HomePage member-count
+  logic are unchanged since HEAD). All 6 widths stop at that earlier
+  assertion before the horizontal-overflow check; this is a pre-existing
+  spec limitation, not a Phase 5 regression, and Phase 5 pages are
+  covered by the 10 new jsdom tests. Re-run `npm run test:e2e`
+  from a DNS-capable environment once the viewport assertion is
+  reconciled with the rendered homepage.
+- [~] Browser 18-step Phase 5 integration scenario (requester creates →
+  manager approves → converts → duplicate blocked → assign →
+  technician starts/progress/completes → manager rejects with reason
+  → resubmits → verifies/closes → histories consistent → unauthorized + cross-tenant rejected): not yet executed against live dev
+  servers (sandbox cannot reach Neon-backed smoke Worker); covered
+  locally by PGlite store atomicity + route security tests.
 
 ## Blocked (environment, not code)
 
