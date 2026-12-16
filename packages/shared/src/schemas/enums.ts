@@ -25,11 +25,16 @@ export const requestStatusValues = [
 export const requestStatusSchema = z.enum(requestStatusValues);
 export type RequestStatus = z.infer<typeof requestStatusSchema>;
 
+/**
+ * Phase 5 work-order statuses (docs/WORK_ORDERS.md). The Phase 1 values
+ * (`draft`, `scheduled`, `accepted`) were never used by any code and are
+ * replaced: `open` is the unassigned starting state, `assigned` follows
+ * a technician assignment, and `scheduled/accepted` remain unimplemented
+ * future states rather than speculative enum entries.
+ */
 export const workOrderStatusValues = [
-  'draft',
-  'scheduled',
+  'open',
   'assigned',
-  'accepted',
   'in_progress',
   'on_hold',
   'completed_pending_verification',

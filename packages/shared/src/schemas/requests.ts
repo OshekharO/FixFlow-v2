@@ -105,6 +105,8 @@ export const maintenanceRequestResponseSchema = z.object({
   version: z.number().int().positive(),
   requesterMembershipId: z.uuid(),
   assigneeMembershipId: z.uuid().nullable(),
+  /** Phase 5: the work order converted from this request, if any. */
+  workOrderId: z.uuid().nullable(),
   requesterName: z.string().nullable(),
   assigneeName: z.string().nullable(),
   completedAt: z.iso.datetime().nullable(),

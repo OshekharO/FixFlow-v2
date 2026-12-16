@@ -49,6 +49,7 @@ export const PERMISSIONS = {
   workOrdersAssign: 'work_orders.assign',
   workOrdersComplete: 'work_orders.complete',
   workOrdersVerify: 'work_orders.verify',
+  workOrdersCancel: 'work_orders.cancel',
   workOrdersLaborRecord: 'work_orders.labor.record',
   workOrdersMaterialsRecord: 'work_orders.materials.record',
   // Technicians
@@ -122,6 +123,7 @@ export const ROLE_PERMISSIONS: Record<OrganizationRole, readonly PermissionKey[]
     PERMISSIONS.workOrdersAssign,
     PERMISSIONS.workOrdersComplete,
     PERMISSIONS.workOrdersVerify,
+    PERMISSIONS.workOrdersCancel,
     PERMISSIONS.workOrdersLaborRecord,
     PERMISSIONS.workOrdersMaterialsRecord,
     PERMISSIONS.techniciansManage,
@@ -161,6 +163,7 @@ export const ROLE_PERMISSIONS: Record<OrganizationRole, readonly PermissionKey[]
     PERMISSIONS.workOrdersAssign,
     PERMISSIONS.workOrdersComplete,
     PERMISSIONS.workOrdersVerify,
+    PERMISSIONS.workOrdersCancel,
     PERMISSIONS.workOrdersLaborRecord,
     PERMISSIONS.workOrdersMaterialsRecord,
     PERMISSIONS.techniciansView,
