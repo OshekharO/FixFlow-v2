@@ -16,7 +16,7 @@
     "@fixflow/shared": "*",
     "@hono/zod-validator": "^0.7.2",
     "@neondatabase/serverless": "^1.0.0",
-    "drizzle-orm": "^0.44.2",
+    "drizzle-orm": "^0.45.4",
     "hono": "^4.9.0",
     "zod": "^4.1.5"
   },
@@ -24,7 +24,7 @@
     "@cloudflare/workers-types": "^4.20250815.0",
     "tsx": "^4.20.3",
     "typescript": "^5.9.3",
-    "vitest": "^3.2.4",
+    "vitest": "^5.1.2",
     "wrangler": "^4.29.0"
   }
 }
