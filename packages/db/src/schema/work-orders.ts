@@ -80,6 +80,7 @@ export const workOrders = pgTable(
     status: workOrderStatusEnum('status').notNull().default('open'),
     version: integer('version').notNull().default(1),
     dueDate: timestamp('due_date', { withTimezone: true }),
+    slaDueAt: timestamp('sla_due_at', { withTimezone: true }),
     startedAt: timestamp('started_at', { withTimezone: true }),
     completionSubmittedAt: timestamp('completion_submitted_at', { withTimezone: true }),
     verifiedAt: timestamp('verified_at', { withTimezone: true }),

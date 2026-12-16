@@ -10,6 +10,8 @@ export * from './schemas/work-orders.js';
 export * from './schemas/locations.js';
 export * from './schemas/assets.js';
 export * from './schemas/preventive-maintenance.js';
+export * from './schemas/automation.js';
+export * from './automation-lifecycle.js';
 export * from './request-lifecycle.js';
 export * from './work-order-lifecycle.js';
 export * from './preventive-maintenance-lifecycle.js';

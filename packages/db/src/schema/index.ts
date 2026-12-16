@@ -6,3 +6,4 @@ export * from './work-orders.js';
 export * from './locations.js';
 export * from './assets.js';
 export * from './preventive-maintenance.js';
+export * from './automation.js';

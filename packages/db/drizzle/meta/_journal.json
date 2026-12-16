@@ -43,6 +43,13 @@
       "when": 1797490390000,
       "tag": "0005_work_order_source_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797490391000,
+      "tag": "0006_automation_engine_notifications",
+      "breakpoints": true
     }
   ]
 }

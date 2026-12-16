@@ -11,6 +11,7 @@ import {
 import { assets } from './assets.js';
 import { locations } from './locations.js';
 import { organizations, organizationMemberships } from './tenancy.js';
+import { slaPolicies } from './preventive-maintenance.js';
 
 /**
  * Phase 4 maintenance-request tables (docs/MAINTENANCE_REQUESTS.md).
@@ -76,6 +77,13 @@ export const maintenanceRequests = pgTable(
     priority: requestPriorityEnum('priority').notNull().default('medium'),
     status: requestStatusEnum('status').notNull().default('submitted'),
     version: integer('version').notNull().default(1),
+    slaPolicyId: uuid('sla_policy_id').references(() => slaPolicies.id, {
+      onDelete: 'set null',
+    }),
+    slaDueAt: timestamp('sla_due_at', { withTimezone: true }),
+    prioritySource: text('priority_source'),
+    requestedDueAt: timestamp('requested_due_at', { withTimezone: true }),
+    source: text('source'),
     completedAt: timestamp('completed_at', { withTimezone: true }),
     verifiedAt: timestamp('verified_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
