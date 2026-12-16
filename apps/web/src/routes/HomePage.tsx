@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Hammer,
   History,
+  TriangleAlert,
   Users,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -80,6 +81,60 @@ function WorkOrderCountCard({
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <Hammer className="size-4 text-primary" aria-hidden />
+          {label}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-1">
+        <p className="text-lg font-semibold">{value}</p>
+        <p className="text-sm text-text-muted">{hint}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function SlaMetricsCard({
+  label,
+  value,
+  hint,
+  Icon,
+  tone,
+}: {
+  label: string;
+  value: number;
+  hint: string;
+  Icon: React.ComponentType<{ className?: string }>;
+  tone: 'info' | 'warning' | 'danger' | 'success';
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Icon className={`size-4 text-${tone}`} aria-hidden />
+          {label}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-1">
+        <p className="text-lg font-semibold">{value}</p>
+        <p className="text-sm text-text-muted">{hint}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function NotificationMetricsCard({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: number;
+  hint: string;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <ClipboardList className="size-4 text-primary" aria-hidden />
           {label}
         </CardTitle>
       </CardHeader>
@@ -349,6 +404,91 @@ export default function HomePage() {
                   label="Assigned to you"
                   value={overview.workOrderCounts.mine}
                   hint="Your active assignments"
+                />
+              </div>
+            </section>
+          ) : null}
+
+          {overview.slaMetrics !== null ? (
+            <section aria-label="SLA summary" className="min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold">SLA status</h2>
+                {hasPermission(PERMISSIONS.slaPoliciesManage) ? (
+                  <Button variant="secondary" size="sm" asChild>
+                    <Link to={ROUTES.requests}>View requests</Link>
+                  </Button>
+                ) : null}
+              </div>
+              <p className="mt-1 max-w-2xl text-sm text-text-secondary">
+                Counts reflect durable SLA state across requests and work orders in this
+                organization.
+              </p>
+              <div className="mt-3 grid min-w-0 grid-cols-2 gap-4 xl:grid-cols-4">
+                <SlaMetricsCard
+                  label="Breached"
+                  value={overview.slaMetrics.breached}
+                  hint="SLA deadline passed"
+                  Icon={TriangleAlert}
+                  tone="danger"
+                />
+                <SlaMetricsCard
+                  label="Escalated"
+                  value={overview.slaMetrics.escalated}
+                  hint="Escalation cooldown elapsed"
+                  Icon={TriangleAlert}
+                  tone="warning"
+                />
+                <SlaMetricsCard
+                  label="At risk"
+                  value={overview.slaMetrics.atRisk}
+                  hint="SLA due soon"
+                  Icon={CalendarDays}
+                  tone="info"
+                />
+                <SlaMetricsCard
+                  label="Resolved"
+                  value={overview.slaMetrics.resolved}
+                  hint="Completed after breach/escalation"
+                  Icon={ClipboardList}
+                  tone="success"
+                />
+              </div>
+            </section>
+          ) : null}
+
+          {overview.notificationMetrics !== null ? (
+            <section aria-label="Notification summary" className="min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold">Notifications</h2>
+                {hasPermission(PERMISSIONS.notificationsView) ? (
+                  <Button variant="secondary" size="sm" asChild>
+                    <Link to={ROUTES.notifications}>View notifications</Link>
+                  </Button>
+                ) : null}
+              </div>
+              <p className="mt-1 max-w-2xl text-sm text-text-secondary">
+                In-app notifications for the current user in this organization.
+              </p>
+              <div className="mt-3 grid min-w-0 grid-cols-2 gap-4 xl:grid-cols-4">
+                <NotificationMetricsCard
+                  label="Unread"
+                  value={overview.notificationMetrics.unread}
+                  hint="Not yet opened"
+                />
+                <NotificationMetricsCard
+                  label="Total"
+                  value={overview.notificationMetrics.total}
+                  hint="All notifications"
+                />
+                <NotificationMetricsCard
+                  label="SLA breaches"
+                  value={overview.notificationMetrics.slaBreaches}
+                  hint="SLA breach alerts"
+                />
+                <NotificationMetricsCard
+                  label="SLA escalations"
+                  value={overview.notificationMetrics.slaEscalations}
+                  hint="Escalation alerts"
                 />
               </div>
             </section>

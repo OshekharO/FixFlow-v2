@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
+import { and, count, eq } from 'drizzle-orm';
 import { PERMISSIONS, isOrgWideRequestViewer, isOrgWideWorkOrderViewer } from '@fixflow/shared';
+import { createDb, maintenanceRequests, workOrders } from '@fixflow/db';
 import type { AppEnv } from '../env.js';
 import type { AppDeps } from '../deps.js';
 import { successBody } from '../lib/errors.js';
@@ -71,6 +73,80 @@ export function dashboardRoutes(deps: AppDeps) {
           })
         : null;
 
+    // Phase 7: SLA metrics — durable sla_state counts from the database.
+    let slaMetrics: {
+      breached: number;
+      escalated: number;
+      atRisk: number;
+      resolved: number;
+    } | null = null;
+    if (tenant.permissions.has(PERMISSIONS.slaPoliciesManage)) {
+      const databaseUrl = c.env.DATABASE_URL;
+      if (databaseUrl) {
+        const db = createDb(databaseUrl);
+        const countByState = async (
+          table: typeof maintenanceRequests | typeof workOrders,
+          state: string,
+        ): Promise<number> => {
+          const result = await db
+            .select({ c: count() })
+            .from(table)
+            .where(and(eq(table.organizationId, organizationId), eq(table.slaState, state)));
+          return Number(result[0]?.c ?? 0);
+        };
+        const [
+          reqBreached,
+          reqEscalated,
+          reqAtRisk,
+          reqResolved,
+          woBreached,
+          woEscalated,
+          woAtRisk,
+          woResolved,
+        ] = await Promise.all([
+          countByState(maintenanceRequests, 'breached'),
+          countByState(maintenanceRequests, 'escalated'),
+          countByState(maintenanceRequests, 'at_risk'),
+          countByState(maintenanceRequests, 'resolved'),
+          countByState(workOrders, 'breached'),
+          countByState(workOrders, 'escalated'),
+          countByState(workOrders, 'at_risk'),
+          countByState(workOrders, 'resolved'),
+        ]);
+        slaMetrics = {
+          breached: reqBreached + woBreached,
+          escalated: reqEscalated + woEscalated,
+          atRisk: reqAtRisk + woAtRisk,
+          resolved: reqResolved + woResolved,
+        };
+      }
+    }
+
+    // Phase 7: notification metrics — unread/total counts from the notifications store.
+    let notificationMetrics: {
+      unread: number;
+      total: number;
+      slaBreaches: number;
+      slaEscalations: number;
+    } | null = null;
+    if (tenant.permissions.has(PERMISSIONS.notificationsView)) {
+      const notificationsStore = deps.getNotificationsStore?.(c.env) ?? null;
+      if (notificationsStore && tenant.membership) {
+        const list = await notificationsStore.listNotifications({
+          organizationId,
+          recipientMembershipId: tenant.membership.id,
+          limit: 1,
+          offset: 0,
+        });
+        notificationMetrics = {
+          unread: list.unreadCount,
+          total: list.total,
+          slaBreaches: 0,
+          slaEscalations: 0,
+        };
+      }
+    }
+
     return c.json(
       successBody(
         {
@@ -81,8 +157,10 @@ export function dashboardRoutes(deps: AppDeps) {
           recentActivity,
           requestCounts,
           workOrderCounts,
+          slaMetrics,
+          notificationMetrics,
         },
-        c.get('requestId'),
+        c.get('requestId') ?? '',
       ),
     );
   });
