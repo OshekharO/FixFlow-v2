@@ -22,36 +22,50 @@ the same schemas.
 ## 2. Response envelope
 
 Success:
+
 ```json
-{ "data": { /* resource or array */ },
-  "meta": { "requestId": "req_…", "pagination": { "page": 1, "pageSize": 25, "totalItems": 132, "totalPages": 6 } } }
+{
+  "data": {/* resource or array */},
+  "meta": {
+    "requestId": "req_…",
+    "pagination": { "page": 1, "pageSize": 25, "totalItems": 132, "totalPages": 6 }
+  }
+}
 ```
+
 `meta.pagination` present only on list endpoints.
 
 Error:
+
 ```json
-{ "error": { "code": "validation_error", "message": "Human-readable summary",
-             "details": [ { "path": "title", "message": "Required" } ] },
-  "meta": { "requestId": "req_…" } }
+{
+  "error": {
+    "code": "validation_error",
+    "message": "Human-readable summary",
+    "details": [{ "path": "title", "message": "Required" }]
+  },
+  "meta": { "requestId": "req_…" }
+}
 ```
+
 No stack traces, SQL, or internal IDs beyond requestId in errors.
 
 ## 3. Status codes & error codes
 
-| HTTP | code | Meaning |
-|---|---|---|
-| 200/201 | — | OK / created (201 with `Location` header) |
-| 204 | — | No content (rare; deletes return 200 with `{deleted:true}` in v1 for client simplicity) |
-| 400 | `bad_request` | Malformed JSON / unparseable |
-| 401 | `unauthenticated` | No/invalid/expired session |
-| 403 | `forbidden` / `tenant_forbidden` | Authenticated but not permitted / not a member of selected org |
-| 404 | `not_found` | Missing **or** in another tenant (no existence leak) |
-| 409 | `conflict` | Invalid state transition, duplicate unique value, version mismatch |
-| 413 | `payload_too_large` | Body/file metadata over limit |
-| 422 | `validation_error` | Zod validation failed (`details[]` present) |
-| 429 | `rate_limited` | Rate limit (with `Retry-After`) |
-| 500 | `internal_error` | Unhandled (logged with requestId) |
-| 503 | `storage_unavailable` / `database_unavailable` | Dependency degraded (e.g. Neon quota suspend) |
+| HTTP    | code                                           | Meaning                                                                                 |
+| ------- | ---------------------------------------------- | --------------------------------------------------------------------------------------- |
+| 200/201 | —                                              | OK / created (201 with `Location` header)                                               |
+| 204     | —                                              | No content (rare; deletes return 200 with `{deleted:true}` in v1 for client simplicity) |
+| 400     | `bad_request`                                  | Malformed JSON / unparseable                                                            |
+| 401     | `unauthenticated`                              | No/invalid/expired session                                                              |
+| 403     | `forbidden` / `tenant_forbidden`               | Authenticated but not permitted / not a member of selected org                          |
+| 404     | `not_found`                                    | Missing **or** in another tenant (no existence leak)                                    |
+| 409     | `conflict`                                     | Invalid state transition, duplicate unique value, version mismatch                      |
+| 413     | `payload_too_large`                            | Body/file metadata over limit                                                           |
+| 422     | `validation_error`                             | Zod validation failed (`details[]` present)                                             |
+| 429     | `rate_limited`                                 | Rate limit (with `Retry-After`)                                                         |
+| 500     | `internal_error`                               | Unhandled (logged with requestId)                                                       |
+| 503     | `storage_unavailable` / `database_unavailable` | Dependency degraded (e.g. Neon quota suspend)                                           |
 
 Error code catalog is finalized in Phase 2 alongside auth; codes above are
 the Phase 0 baseline and evolve additively.

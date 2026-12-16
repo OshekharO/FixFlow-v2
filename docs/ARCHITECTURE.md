@@ -38,21 +38,21 @@ migrations; only the API imports it at runtime.
 
 ## 2. Logical components → module mapping
 
-| # | Component | Location | Notes |
-|---|---|---|---|
-| 1 | Frontend app | `apps/web` | SPA; no SSR in v1 (authenticated internal tool) |
-| 2 | REST API | `apps/api` | Hono on Workers; `/api/v1` |
-| 3 | AuthN/AuthZ service | `apps/api/src/modules/auth` + Better Auth (see §7) | Session cookies; RBAC middleware |
-| 4 | Organization/tenant mgmt | `modules/organizations` | CRUD, memberships, settings |
-| 5 | Maintenance requests | `modules/requests` | Lifecycle + comments + timeline |
-| 6 | Work orders | `modules/work-orders` | Conversion, assignment, labor/materials |
-| 7 | Technician mgmt | `modules/technicians` | Profiles, skills, workload |
-| 8 | Assets & locations | `modules/assets`, `modules/locations` | Registry + hierarchy |
-| 9 | Automation engine | `modules/automation` | Pure rule functions over plain data (unit-testable), invoked synchronously on transitions; cron-triggered SLA sweep via Workers Cron |
-| 10 | Notifications | `modules/notifications` | In-app table; email behind `EmailProvider` interface (Phase 7) |
-| 11 | Analytics | `modules/analytics` | SQL aggregations scoped by org; Recharts on client |
-| 12 | File storage abstraction | `modules/attachments` + `storage/` port | `AttachmentStorage` interface; Neon S3 adapter + local-dev adapter |
-| 13 | Audit logging | `modules/audit` | `audit()` service called by mutating handlers; append-only table |
+| #   | Component                | Location                                           | Notes                                                                                                                                |
+| --- | ------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Frontend app             | `apps/web`                                         | SPA; no SSR in v1 (authenticated internal tool)                                                                                      |
+| 2   | REST API                 | `apps/api`                                         | Hono on Workers; `/api/v1`                                                                                                           |
+| 3   | AuthN/AuthZ service      | `apps/api/src/modules/auth` + Better Auth (see §7) | Session cookies; RBAC middleware                                                                                                     |
+| 4   | Organization/tenant mgmt | `modules/organizations`                            | CRUD, memberships, settings                                                                                                          |
+| 5   | Maintenance requests     | `modules/requests`                                 | Lifecycle + comments + timeline                                                                                                      |
+| 6   | Work orders              | `modules/work-orders`                              | Conversion, assignment, labor/materials                                                                                              |
+| 7   | Technician mgmt          | `modules/technicians`                              | Profiles, skills, workload                                                                                                           |
+| 8   | Assets & locations       | `modules/assets`, `modules/locations`              | Registry + hierarchy                                                                                                                 |
+| 9   | Automation engine        | `modules/automation`                               | Pure rule functions over plain data (unit-testable), invoked synchronously on transitions; cron-triggered SLA sweep via Workers Cron |
+| 10  | Notifications            | `modules/notifications`                            | In-app table; email behind `EmailProvider` interface (Phase 7)                                                                       |
+| 11  | Analytics                | `modules/analytics`                                | SQL aggregations scoped by org; Recharts on client                                                                                   |
+| 12  | File storage abstraction | `modules/attachments` + `storage/` port            | `AttachmentStorage` interface; Neon S3 adapter + local-dev adapter                                                                   |
+| 13  | Audit logging            | `modules/audit`                                    | `audit()` service called by mutating handlers; append-only table                                                                     |
 
 ## 3. Request data flow (typical authenticated mutation)
 
@@ -68,7 +68,7 @@ migrations; only the API imports it at runtime.
 4. Automation hooks run inside the same transaction where deterministic
    (e.g. priority score), or are queued as notification rows.
 5. Response: `{ data, meta }` envelope; errors as `{ error: { code, message,
-   details } }` with proper HTTP status.
+details } }` with proper HTTP status.
 
 File upload flow (avoids proxying bytes through the Worker — important for
 Worker CPU/body limits and Neon egress accounting):
@@ -96,7 +96,7 @@ Tenant context — established server-side only:
 
 1. Session identifies the user. The client sends an `X-Organization-Id`
    header (or the membership chosen at login is stored server-side in the
-   session record) — this is a *selection*, never trusted blindly.
+   session record) — this is a _selection_, never trusted blindly.
 2. Tenant middleware loads the user's membership for that organization;
    missing membership → `403`. Super Admins may select any organization
    (audited) or a platform scope with no organization.
@@ -120,7 +120,7 @@ Database-level enforcement (defense in depth):
   (requests→locations/assets, work orders→requests/technicians).
 - **PostgreSQL Row-Level Security** is evaluated in Phase 2 as an additional
   layer: a DB role for the API with RLS policies `organization_id =
-  current_setting('app.org_id')`, set per-transaction via `SET LOCAL`.
+current_setting('app.org_id')`, set per-transaction via `SET LOCAL`.
   Caveats to verify in the spike: Neon's pooled endpoint (PgBouncer
   transaction mode) requires `SET LOCAL` inside a transaction — acceptable
   if every request runs in a transaction; Hyperdrive compatibility likewise.

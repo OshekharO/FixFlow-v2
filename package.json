@@ -1,0 +1,49 @@
+{
+  "name": "fixflow",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "FixFlow — Maintenance, managed intelligently. Multi-tenant maintenance request management.",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n web,api -c cyan,magenta \"npm run dev:web\" \"npm run dev:api\"",
+    "dev:web": "npm run dev --workspace=@fixflow/web",
+    "dev:api": "npm run dev --workspace=@fixflow/api",
+    "build": "npm run build --workspace=@fixflow/web && npm run build --workspace=@fixflow/api",
+    "build:web": "npm run build --workspace=@fixflow/web",
+    "build:api": "npm run build --workspace=@fixflow/api",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e": "npm run test:e2e --workspace=@fixflow/web",
+    "db:generate": "npm run db:generate --workspace=@fixflow/db",
+    "db:migrate": "npm run db:migrate --workspace=@fixflow/db",
+    "db:check": "npm run db:check --workspace=@fixflow/db",
+    "db:studio": "npm run db:studio --workspace=@fixflow/db",
+    "storage:live-test": "npm run storage:live-test --workspace=@fixflow/api"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "concurrently": "^9.2.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0"
+  },
+  "allowScripts": {
+    "esbuild@0.18.20": true,
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.2": true,
+    "workerd@1.20261208.1": true
+  }
+}

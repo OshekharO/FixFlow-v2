@@ -28,13 +28,13 @@ reportable.
 
 ## 3. Target users
 
-| Persona | Primary job |
-|---|---|
-| Super Admin (platform) | Organizations, platform configuration, platform analytics |
-| Organization Admin | Org setup, users/roles, locations/assets, categories, SLA & automation config |
-| Facility Manager | Triage, approval, work-order creation, assignment, SLA monitoring |
-| Technician | Execute assigned work orders, record labor/materials, submit evidence |
-| Requester | Submit and track requests, verify completion, give feedback |
+| Persona                | Primary job                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------- |
+| Super Admin (platform) | Organizations, platform configuration, platform analytics                     |
+| Organization Admin     | Org setup, users/roles, locations/assets, categories, SLA & automation config |
+| Facility Manager       | Triage, approval, work-order creation, assignment, SLA monitoring             |
+| Technician             | Execute assigned work orders, record labor/materials, submit evidence         |
+| Requester              | Submit and track requests, verify completion, give feedback                   |
 
 ## 4. Functional scope (modules)
 

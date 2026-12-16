@@ -18,13 +18,13 @@
 
 ## Roles
 
-| Role | Scope | Purpose |
-|---|---|---|
-| `super_admin` | Platform (system role, `organization_id NULL`) | Org management, platform config/analytics, oversight |
-| `org_admin` | Organization | Org configuration, users/roles, locations/assets, oversight, reports |
-| `facility_manager` | Organization | Triage/approval, work orders, assignment, SLA monitoring |
-| `technician` | Organization | Assigned work execution, evidence, labor/materials |
-| `requester` | Organization | Submit/track requests, verify completion |
+| Role               | Scope                                          | Purpose                                                              |
+| ------------------ | ---------------------------------------------- | -------------------------------------------------------------------- |
+| `super_admin`      | Platform (system role, `organization_id NULL`) | Org management, platform config/analytics, oversight                 |
+| `org_admin`        | Organization                                   | Org configuration, users/roles, locations/assets, oversight, reports |
+| `facility_manager` | Organization                                   | Triage/approval, work orders, assignment, SLA monitoring             |
+| `technician`       | Organization                                   | Assigned work execution, evidence, labor/materials                   |
+| `requester`        | Organization                                   | Submit/track requests, verify completion                             |
 
 A membership may hold multiple roles (e.g. technician + requester).
 Technician operational access additionally requires an active assignment
@@ -37,23 +37,27 @@ their own profile/history).
 Naming: `resource.action`. Wildcards are **not** used; grants are explicit.
 
 **Platform**
+
 - `platform.organizations.manage` — create/suspend/archive organizations
 - `platform.config.manage` — platform-wide configuration
 - `platform.analytics.view` — cross-org analytics
 - `platform.audit.view` — platform audit log
 
 **Organization**
+
 - `organization.settings.manage` — org settings (incl. storage limits)
 - `organization.members.manage` — invite/suspend members
 - `organization.roles.manage` — create/edit custom roles, grant within boundaries
 - `organization.audit.view` — org audit log
 
 **Locations & assets**
+
 - `locations.manage` — CRUD locations
 - `assets.manage` — CRUD assets & categories
 - `assets.view` — read assets/locations (broadly granted)
 
 **Requests**
+
 - `requests.create` — submit requests (incl. drafts)
 - `requests.view` — view requests (org-wide when granted; requesters get
   own-only via row rule)
@@ -66,6 +70,7 @@ Naming: `resource.action`. Wildcards are **not** used; grants are explicit.
   authorized per entity + tenant in handler)
 
 **Work orders**
+
 - `work_orders.create` — create standalone WO; `work_orders.convert` —
   convert approved request to WO
 - `work_orders.view` — view work orders (technicians: assigned only)
@@ -76,20 +81,24 @@ Naming: `resource.action`. Wildcards are **not** used; grants are explicit.
 - `work_orders.labor.record`, `work_orders.materials.record`
 
 **Technicians**
+
 - `technicians.manage` — profiles, skills, availability
 - `technicians.view` — profiles/workload (managers/admins)
 
 **Automation & SLA**
+
 - `sla_policies.manage`
 - `automation.rules.manage`
 - `automation.rules.test` — dry-run a rule against a sample request
 
 **Notifications & analytics**
+
 - `notifications.view` — own notifications (any authenticated member)
 - `analytics.view` — dashboards/reports (org-scoped aggregates)
 - `analytics.export` — CSV/report exports
 
 **Preventive maintenance**
+
 - `schedules.manage` — maintenance schedules CRUD
 
 ## Permission matrix (seeded roles)
@@ -97,45 +106,45 @@ Naming: `resource.action`. Wildcards are **not** used; grants are explicit.
 ✓ = granted · — = not granted · (own) = row-level restriction applies in
 addition to the permission.
 
-| Permission | Super Admin | Org Admin | Facility Mgr | Technician | Requester |
-|---|---|---|---|---|---|
-| platform.organizations.manage | ✓ | — | — | — | — |
-| platform.config.manage | ✓ | — | — | — | — |
-| platform.analytics.view | ✓ | — | — | — | — |
-| platform.audit.view | ✓ | — | — | — | — |
-| organization.settings.manage | ✓* | ✓ | — | — | — |
-| organization.members.manage | ✓* | ✓ | — | — | — |
-| organization.roles.manage | ✓* | ✓ | — | — | — |
-| organization.audit.view | ✓* | ✓ | — | — | — |
-| locations.manage | ✓* | ✓ | — | — | — |
-| assets.manage | ✓* | ✓ | ✓ | — | — |
-| assets.view | ✓ | ✓ | ✓ | ✓ | ✓ |
-| requests.create | — | ✓ | ✓ | ✓ | ✓ |
-| requests.view | ✓* | ✓ | ✓ | (assigned WO's request) | (own) |
-| requests.update | — | ✓ | ✓ | — | (own draft/submitted) |
-| requests.review | — | ✓ | ✓ | — | — |
-| requests.cancel | — | ✓ | ✓ | — | (own, pre-approval) |
-| requests.comment | — | ✓ | ✓ | (assigned) | (own) |
-| requests.verify | — | ✓ | ✓† | — | (own) |
-| attachments.upload | — | ✓ | ✓ | ✓ (assigned WO) | ✓ (own request) |
-| attachments.download | ✓* | ✓ | ✓ | (assigned) | (own) |
-| work_orders.create | — | ✓ | ✓ | — | — |
-| work_orders.convert | — | ✓ | ✓ | — | — |
-| work_orders.view | ✓* | ✓ | ✓ | (assigned) | (linked request's WO, read) |
-| work_orders.update | — | ✓ | ✓ | (assigned, progress fields) | — |
-| work_orders.assign | — | ✓ | ✓ | — | — |
-| work_orders.complete | — | ✓ | ✓ | (assigned) | — |
-| work_orders.verify | — | ✓ | ✓ | — | (own request's WO) |
-| work_orders.labor.record | — | ✓ | ✓ | (own records) | — |
-| work_orders.materials.record | — | ✓ | ✓ | (assigned WO) | — |
-| technicians.manage | — | ✓ | — | (own profile read) | — |
-| technicians.view | ✓* | ✓ | ✓ | — | — |
-| sla_policies.manage | — | ✓ | — | — | — |
-| automation.rules.manage / .test | — | ✓ | — | — | — |
-| schedules.manage | — | ✓ | ✓ | — | — |
-| notifications.view | ✓ | ✓ | ✓ | ✓ | ✓ |
-| analytics.view | ✓ | ✓ | ✓ | (own performance) | — |
-| analytics.export | ✓ | ✓ | ✓ | — | — |
+| Permission                      | Super Admin | Org Admin | Facility Mgr | Technician                  | Requester                   |
+| ------------------------------- | ----------- | --------- | ------------ | --------------------------- | --------------------------- |
+| platform.organizations.manage   | ✓           | —         | —            | —                           | —                           |
+| platform.config.manage          | ✓           | —         | —            | —                           | —                           |
+| platform.analytics.view         | ✓           | —         | —            | —                           | —                           |
+| platform.audit.view             | ✓           | —         | —            | —                           | —                           |
+| organization.settings.manage    | ✓*          | ✓         | —            | —                           | —                           |
+| organization.members.manage     | ✓*          | ✓         | —            | —                           | —                           |
+| organization.roles.manage       | ✓*          | ✓         | —            | —                           | —                           |
+| organization.audit.view         | ✓*          | ✓         | —            | —                           | —                           |
+| locations.manage                | ✓*          | ✓         | —            | —                           | —                           |
+| assets.manage                   | ✓*          | ✓         | ✓            | —                           | —                           |
+| assets.view                     | ✓           | ✓         | ✓            | ✓                           | ✓                           |
+| requests.create                 | —           | ✓         | ✓            | ✓                           | ✓                           |
+| requests.view                   | ✓*          | ✓         | ✓            | (assigned WO's request)     | (own)                       |
+| requests.update                 | —           | ✓         | ✓            | —                           | (own draft/submitted)       |
+| requests.review                 | —           | ✓         | ✓            | —                           | —                           |
+| requests.cancel                 | —           | ✓         | ✓            | —                           | (own, pre-approval)         |
+| requests.comment                | —           | ✓         | ✓            | (assigned)                  | (own)                       |
+| requests.verify                 | —           | ✓         | ✓†           | —                           | (own)                       |
+| attachments.upload              | —           | ✓         | ✓            | ✓ (assigned WO)             | ✓ (own request)             |
+| attachments.download            | ✓*          | ✓         | ✓            | (assigned)                  | (own)                       |
+| work_orders.create              | —           | ✓         | ✓            | —                           | —                           |
+| work_orders.convert             | —           | ✓         | ✓            | —                           | —                           |
+| work_orders.view                | ✓*          | ✓         | ✓            | (assigned)                  | (linked request's WO, read) |
+| work_orders.update              | —           | ✓         | ✓            | (assigned, progress fields) | —                           |
+| work_orders.assign              | —           | ✓         | ✓            | —                           | —                           |
+| work_orders.complete            | —           | ✓         | ✓            | (assigned)                  | —                           |
+| work_orders.verify              | —           | ✓         | ✓            | —                           | (own request's WO)          |
+| work_orders.labor.record        | —           | ✓         | ✓            | (own records)               | —                           |
+| work_orders.materials.record    | —           | ✓         | ✓            | (assigned WO)               | —                           |
+| technicians.manage              | —           | ✓         | —            | (own profile read)          | —                           |
+| technicians.view                | ✓*          | ✓         | ✓            | —                           | —                           |
+| sla_policies.manage             | —           | ✓         | —            | —                           | —                           |
+| automation.rules.manage / .test | —           | ✓         | —            | —                           | —                           |
+| schedules.manage                | —           | ✓         | ✓            | —                           | —                           |
+| notifications.view              | ✓           | ✓         | ✓            | ✓                           | ✓                           |
+| analytics.view                  | ✓           | ✓         | ✓            | (own performance)           | —                           |
+| analytics.export                | ✓           | ✓         | ✓            | —                           | —                           |
 
 \* Super Admin acts inside an organization only by explicitly selecting it;
 the action is audit-logged with `actor` = super admin. Super Admin does not

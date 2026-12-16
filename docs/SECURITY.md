@@ -14,7 +14,7 @@ acceptance gate for later phases references section numbers here.
   decides and records the result in DECISIONS.md). Password policy:
   min 10 chars, breached-password check if provider supports it cheaply.
 - Sessions: server-side, revocable; cookie `HttpOnly; Secure;
-  SameSite=Lax` (Strict only if cross-origin flows allow), `Path=/`,
+SameSite=Lax` (Strict only if cross-origin flows allow), `Path=/`,
   absolute expiry ≤ 7 days + idle ≤ 24h sliding (Phase 2 tunes).
 - Account recovery: emailed single-use, expiring (≤ 1h) reset tokens;
   email verification required before first sign-in for self-registered or
@@ -49,7 +49,7 @@ acceptance gate for later phases references section numbers here.
   (`default-src 'self'` baseline; script/style allowances for Vite build
   outputs, no `unsafe-inline` scripts), `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options:
-  DENY`/`frame-ancestors 'none'`, HSTS on custom domains when configured.
+DENY`/`frame-ancestors 'none'`, HSTS on custom domains when configured.
 
 ## 4. Input validation & injection defense
 

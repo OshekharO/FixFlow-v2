@@ -26,6 +26,7 @@ schema lands in Phase 1/2 migrations.
 ## Entities
 
 ### 1. organizations
+
 Platform tenants. Columns: `id`, `name text NOT NULL`, `slug text UNIQUE
 NOT NULL` (globally unique, URL-safe), `status enum(active, suspended,
 archived) NOT NULL DEFAULT 'active'`, `created_at`, `updated_at`.
@@ -33,6 +34,7 @@ No `organization_id` (is the tenant). Deletion: archived only, never hard
 deleted while children exist (FK RESTRICT).
 
 ### 2. users
+
 Global identities (a person may belong to several organizations).
 Columns: `id`, `email citext UNIQUE NOT NULL`, `name text NOT NULL`,
 `avatar_key text NULL` (storage object key), `email_verified_at timestamptz
@@ -44,6 +46,7 @@ in that phase). Deletion: anonymize (name/email scrambled, status
 disabled) to preserve audit history.
 
 ### 3. roles
+
 Permission bundles. Columns: `id`, `organization_id NULL` (NULL = built-in
 platform/system roles), `key text NOT NULL` (e.g. `super_admin`,
 `org_admin`, `facility_manager`, `technician`, `requester`, or custom),
@@ -52,23 +55,27 @@ UNIQUE: `(organization_id, key)` with partial index for system roles
 (`UNIQUE(key) WHERE organization_id IS NULL`).
 
 ### 4. permissions
+
 Atomic capabilities. Columns: `id`, `key text UNIQUE NOT NULL`
 (`resource.action`, e.g. `requests.create`, `work_orders.assign`),
 `resource`, `action`, `description`. Seeded by migration; platform-owned
 (no org). See ROLE_PERMISSIONS.md for the catalog.
 
 ### 5. role_permissions
+
 M:N join. Columns: `id`, `role_id FK→roles ON DELETE CASCADE`,
 `permission_id FK→permissions ON DELETE CASCADE`, UNIQUE(role_id,
 permission_id). No org column (role carries it).
 
 ### 6. organization_memberships
+
 User↔org link; the unit roles attach to. Columns: `id`, `organization_id
 FK→organizations`, `user_id FK→users`, `status enum(active, invited,
 suspended)`, `invited_at`, `joined_at`, timestamps. UNIQUE(organization_id,
 user_id). Tenant middleware resolves this row per request.
 
 ### 7. user_roles
+
 Columns: `id`, `membership_id FK→organization_memberships CASCADE`,
 `role_id FK→roles`, UNIQUE(membership_id, role_id). Constraint (app +
 trigger-checked): a membership's roles must belong to its org or be system
@@ -76,6 +83,7 @@ roles. Super-admin role is system-level (organization_id NULL) and may be
 granted to any membership; it bypasses org scoping (audited).
 
 ### 8. locations
+
 Self-referencing hierarchy. Columns: `id`, `organization_id`, `parent_id
 FK→locations NULL`, `type enum(organization, building, floor, department,
 room, area)`, `name`, `code text NULL` (org-unique where set), `description`,
@@ -84,10 +92,12 @@ partial where code IS NOT NULL. Delete: RESTRICT if children/requests
 reference; deactivate instead.
 
 ### 9. asset_categories
+
 Columns: `id`, `organization_id`, `name`, `description`, `is_active`.
 UNIQUE(organization_id, lower(name)) via expression index.
 
 ### 10. assets
+
 Columns: `id`, `organization_id`, `category_id FK→asset_categories`,
 `location_id FK→locations NULL`, `name`, `asset_tag text NOT NULL`
 (physical label; UNIQUE(organization_id, asset_tag)), `serial_number NULL`,
@@ -96,12 +106,14 @@ Columns: `id`, `organization_id`, `category_id FK→asset_categories`,
 `notes`, timestamps.
 
 ### 11. maintenance_categories
+
 Triage taxonomy (per org, customizable). Columns: `id`, `organization_id`,
 `name`, `description`, `default_priority enum(low, medium, high, critical)
 NULL`, `sla_policy_id FK→sla_policies NULL`, `is_active`, `sort_order int`.
 UNIQUE(organization_id, lower(name)).
 
 ### 12. sla_policies
+
 Columns: `id`, `organization_id`, `name`, `priority enum(...) NULL`,
 `category_id FK NULL` (policy applies to priority and/or category;
 most-specific wins — documented in automation), `response_hours numeric`,
@@ -109,6 +121,7 @@ most-specific wins — documented in automation), `response_hours numeric`,
 breach → escalate), `is_active`, timestamps.
 
 ### 13. maintenance_requests
+
 Core entity. Columns: `id`, `organization_id`, `number text NOT NULL`
 (human-readable per-org sequence, e.g. `REQ-1042`; UNIQUE(organization_id,
 number) via org counter row or generated from sequence table — Phase 4
@@ -128,6 +141,7 @@ where status open. Composite FKs to locations/assets/categories via
 (organization_id, …) where noted in ARCHITECTURE §4.
 
 ### 14. request_attachments
+
 Columns: `id`, `organization_id`, `request_id FK→maintenance_requests
 CASCADE`, `uploaded_by_membership_id`, `storage_key text NOT NULL`
 (`org/{org}/{entity}/{id}/{uuid}`), `original_name`, `content_type`,
@@ -137,12 +151,14 @@ timestamps. UNIQUE(organization_id, storage_key). Bytes live in object
 storage only — never BYTEA.
 
 ### 15. request_comments
+
 Columns: `id`, `organization_id`, `request_id CASCADE`,
 `author_membership_id`, `visibility enum(public, internal) DEFAULT
 'public'` (internal = staff-only notes; requesters never see them),
 `body text NOT NULL`, timestamps. Edit window app-enforced; audit logged.
 
 ### 16. request_status_history
+
 Append-only lifecycle. Columns: `id`, `organization_id`, `request_id
 CASCADE`, `from_status NULL`, `to_status NOT NULL`, `actor_membership_id
 NULL` (NULL = system/automation), `reason text NULL`, `metadata jsonb NOT
@@ -150,6 +166,7 @@ NULL DEFAULT '{}'` (e.g. automation rule id + inputs), `created_at`.
 No updates/deletes.
 
 ### 17. technicians
+
 Profile extending a membership. Columns: `id`, `organization_id`,
 `membership_id FK UNIQUE` (one profile per membership),
 `employee_code NULL` UNIQUE(organization_id, employee_code) partial,
@@ -159,6 +176,7 @@ jsonb` (weekly windows; v1 informational), `is_active boolean`, timestamps.
 Workload/performance are computed views/queries, not stored columns.
 
 ### 18. technician_skills
+
 Normalized skills taxonomy + proficiency. `skills` lookup: `id`,
 `organization_id`, `name` UNIQUE per org. `technician_skills` join:
 `technician_id CASCADE`, `skill_id`, `proficiency enum(junior, proficient,
@@ -166,6 +184,7 @@ expert) NULL`, UNIQUE(technician_id, skill_id). (technician_skills in the
 brief maps to these two tables; `skills` per-org table added.)
 
 ### 19. work_orders
+
 Columns: `id`, `organization_id`, `number` (per-org `WO-…`, UNIQUE with
 org), `request_id FK NULL UNIQUE` (one WO per request in v1; NULL for
 standalone/preventive WOs), `asset_id NULL`, `location_id NULL`,
@@ -177,6 +196,7 @@ cancelled)`, `priority` (copied from request at conversion, then editable),
 `deleted_at NULL`. Indexes: (org, status, scheduled_start), (org, asset).
 
 ### 20. work_order_assignments
+
 Assignment ledger (supports reassignment history). Columns: `id`,
 `organization_id`, `work_order_id CASCADE`, `technician_id FK→technicians`,
 `assigned_by_membership_id`, `assigned_at`, `accepted_at NULL`, `unassigned_at
@@ -185,17 +205,20 @@ per work order (`WHERE unassigned_at IS NULL`). Current assignee derived
 from active row.
 
 ### 21. work_order_comments
+
 Mirrors request_comments: `id`, `organization_id`, `work_order_id CASCADE`,
 `author_membership_id`, `visibility enum(public, internal)`, `body`,
 timestamps.
 
 ### 22. labor_records
+
 Columns: `id`, `organization_id`, `work_order_id CASCADE`,
 `technician_id FK`, `started_at`, `ended_at NULL CHECK ended>=started`,
 `minutes int NULL` (derived when ended), `notes`, `created_by` (self or
 supervisor), timestamps.
 
 ### 23. material_usage
+
 Columns: `id`, `organization_id`, `work_order_id CASCADE`,
 `recorded_by_membership_id`, `item_name text NOT NULL`, `quantity numeric
 CHECK > 0`, `unit text NULL` (e.g. pcs, m), `unit_cost numeric NULL`,
@@ -203,6 +226,7 @@ CHECK > 0`, `unit text NULL` (e.g. pcs, m), `unit_cost numeric NULL`,
 `notes`, timestamps. No inventory decrement in v1 (recording only).
 
 ### 24. maintenance_schedules (preventive)
+
 Columns: `id`, `organization_id`, `asset_id FK CASCADE`, `name`,
 `cadence enum(weekly, monthly, quarterly, yearly, custom_days)`,
 `interval_days int NULL` (for custom), `next_due_at timestamptz NOT NULL`,
@@ -212,6 +236,7 @@ preventive`) or work orders per config flag `creates_work_order` added
 then. Idempotency: generation checks last_generated_at/next_due_at window.
 
 ### 25. automation_rules
+
 Configurable deterministic rules. Columns: `id`, `organization_id`,
 `name`, `trigger enum(request_submitted, request_created, sla_breach,
 schedule_due, manual_test)`, `condition jsonb NOT NULL` (typed DSL per
@@ -221,6 +246,7 @@ order), `is_active boolean`, `created_by`, timestamps. Rule changes are
 audit-logged with before/after JSON.
 
 ### 26. notifications
+
 Columns: `id`, `organization_id`, `recipient_membership_id FK CASCADE`,
 `type text NOT NULL` (e.g. `request.status_changed`, `work_order.assigned`,
 `sla.breached`), `title`, `body NULL`, `entity_type NULL`, `entity_id NULL`
@@ -229,6 +255,7 @@ Columns: `id`, `organization_id`, `recipient_membership_id FK CASCADE`,
 read notifications purged after 90 days by cron (configurable).
 
 ### 27. audit_logs
+
 Append-only. Columns: `id`, `organization_id NULL` (NULL = platform-level
 events by Super Admin), `actor_user_id NULL`, `actor_membership_id NULL`,
 `action text NOT NULL` (dot-keyed, e.g. `request.transition`,
@@ -239,6 +266,7 @@ for the API role in production. Retention: ≥ 1 year hot; export before
 purge (Phase 9 policy).
 
 ### 28. organization_settings
+
 Key-value + typed columns hybrid (avoids EAV sprawl): `id`,
 `organization_id UNIQUE FK CASCADE`, `timezone text DEFAULT 'UTC'`,
 `currency char(3) DEFAULT 'USD'`, `date_format NULL`, `attachment_max_mb

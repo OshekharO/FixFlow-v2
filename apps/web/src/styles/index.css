@@ -1,0 +1,104 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Semantic design tokens — docs/DESIGN_SYSTEM.md §1.
+ * Components consume token utilities (bg-background, text-foreground, ...)
+ * and never hardcode colors. Dark values live under .dark with identical
+ * token names; the theme hook toggles the class on <html>.
+ */
+:root {
+  --radius: 0.5rem;
+  --background: #fafafa;
+  --surface: #ffffff;
+  --surface-hover: #f4f4f5;
+  --foreground: #18181b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+  --border: #e4e4e7;
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-foreground: #ffffff;
+  --success: #047857;
+  --success-bg: #d1fae5;
+  --warning: #b45309;
+  --warning-bg: #fef3c7;
+  --danger: #b91c1c;
+  --danger-bg: #fee2e2;
+  --info: #1d4ed8;
+  --info-bg: #dbeafe;
+  --ring: #6366f1;
+  --overlay: rgb(24 24 27 / 0.5);
+  color-scheme: light;
+}
+
+.dark {
+  --background: #09090b;
+  --surface: #18181b;
+  --surface-hover: #27272a;
+  --foreground: #fafafa;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+  --border: #27272a;
+  --primary: #6366f1;
+  --primary-hover: #818cf8;
+  --primary-foreground: #ffffff;
+  --success: #34d399;
+  --success-bg: rgb(6 78 59 / 0.35);
+  --warning: #fbbf24;
+  --warning-bg: rgb(120 53 15 / 0.35);
+  --danger: #f87171;
+  --danger-bg: rgb(127 29 29 / 0.35);
+  --info: #60a5fa;
+  --info-bg: rgb(30 58 138 / 0.35);
+  --ring: #818cf8;
+  --overlay: rgb(0 0 0 / 0.6);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-hover: var(--surface-hover);
+  --color-foreground: var(--foreground);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-success: var(--success);
+  --color-success-bg: var(--success-bg);
+  --color-warning: var(--warning);
+  --color-warning-bg: var(--warning-bg);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+  --color-info: var(--info);
+  --color-info-bg: var(--info-bg);
+  --color-ring: var(--ring);
+  --color-overlay: var(--overlay);
+  --font-sans: 'Geist', 'Inter', ui-sans-system, system-ui, sans-serif;
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 4px);
+}
+
+body {
+  @apply bg-background text-foreground font-sans antialiased;
+}
+
+/* Visible focus everywhere (DESIGN_SYSTEM §4). */
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

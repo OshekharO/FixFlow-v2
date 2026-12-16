@@ -1,0 +1,9 @@
+# Local Worker secrets for `npm run dev:api` — copy to `.dev.vars` (git-ignored)
+# and fill in. Production: `wrangler secret put <NAME>`.
+DATABASE_URL=
+AWS_ENDPOINT_URL_S3=
+AWS_ACCESS_KEY_ID=
+AWS_SECRET_ACCESS_KEY=
+AWS_REGION=us-east-2
+STORAGE_BUCKET=fixflow-attachments
+STORAGE_DEV_ROUTES=true

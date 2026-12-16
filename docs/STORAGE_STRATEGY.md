@@ -20,7 +20,11 @@ interface AttachmentStorage {
   getUrl(key: string, opts: { expiresSec: number; downloadName?: string }): Promise<string>;
   head(key: string): Promise<{ sizeBytes: number; contentType?: string; etag?: string } | null>;
   delete(key: string): Promise<void>;
-  validate(file: { key: string; sizeBytes: number; contentType: string }): Promise<{ ok: boolean; reason?: string }>;
+  validate(file: {
+    key: string;
+    sizeBytes: number;
+    contentType: string;
+  }): Promise<{ ok: boolean; reason?: string }>;
 }
 ```
 
@@ -39,22 +43,22 @@ Sources: `neon.com/docs/storage/overview`, `/docs/storage/buckets`,
 `/docs/storage/s3-compatibility`, `/docs/storage/authentication`,
 `/docs/introduction/plans` (all "Last updated" Nov–Dec 2026).
 
-| Aspect | Verified fact |
-|---|---|
-| Availability | All plans incl. Free. Regions only: `aws-us-east-2`, `aws-us-east-1`, `aws-eu-central-1`, `aws-ap-southeast-1` |
-| Free allowance | **5 GB object storage per project** (separate from 1 GB Postgres storage) |
-| Paid rate | $0.023/GB-month; no per-request charge; invoices <$0.50 not collected |
-| Egress | Counts toward shared project public transfer: **5 GB/month free**, then compute suspends + HTTP 402 (paid: 500 GB incl., then $0.09/GB) |
-| Object limits | Single-request upload ≤ 5 GiB; multipart ≤ 10 GiB; `neon buckets object put` CLI ≤ 100 MiB/file |
-| API | S3 subset: Put/Get/Head/Delete/Copy, ListObjectsV2, multipart, presigned GET/PUT/POST, CORS mgmt. Path-style addressing only, SigV4 only |
-| Not supported (501) | ACL/policy writes, bucket notifications, logging, encryption config, replication, website hosting, transfer acceleration, S3 Select, Glacier restore |
-| Stored-not-enforced | Lifecycle rules, versioning config (objects return `x-amz-version-id: null`), object-lock enforcement limited |
-| Auth | Branch-scoped credentials with `storage:read` / `storage:write` scopes mapping to standard `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_ENDPOINT_URL_S3` / `AWS_REGION`. Valid on anchor branch + descendants |
-| Access levels | `private` (credential required) or `public_read` (immutable after creation; requires Project Admin in per-permission orgs). FixFlow uses `private` only |
-| Branching | Buckets/objects branch copy-on-write with the DB branch; child writes invisible to parent; branch reset also resets storage; PITR restore does NOT roll back storage |
-| Network controls | IP Allow / Private Networking do **not** protect storage requests — credentials are the control |
-| CDN | None built in; single-region serving. Public assets would need own CDN — FixFlow files are private, served via presigned URLs |
-| Rate behavior | May throttle with `503 SlowDown` — retry with backoff |
+| Aspect              | Verified fact                                                                                                                                                                                                         |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Availability        | All plans incl. Free. Regions only: `aws-us-east-2`, `aws-us-east-1`, `aws-eu-central-1`, `aws-ap-southeast-1`                                                                                                        |
+| Free allowance      | **5 GB object storage per project** (separate from 1 GB Postgres storage)                                                                                                                                             |
+| Paid rate           | $0.023/GB-month; no per-request charge; invoices <$0.50 not collected                                                                                                                                                 |
+| Egress              | Counts toward shared project public transfer: **5 GB/month free**, then compute suspends + HTTP 402 (paid: 500 GB incl., then $0.09/GB)                                                                               |
+| Object limits       | Single-request upload ≤ 5 GiB; multipart ≤ 10 GiB; `neon buckets object put` CLI ≤ 100 MiB/file                                                                                                                       |
+| API                 | S3 subset: Put/Get/Head/Delete/Copy, ListObjectsV2, multipart, presigned GET/PUT/POST, CORS mgmt. Path-style addressing only, SigV4 only                                                                              |
+| Not supported (501) | ACL/policy writes, bucket notifications, logging, encryption config, replication, website hosting, transfer acceleration, S3 Select, Glacier restore                                                                  |
+| Stored-not-enforced | Lifecycle rules, versioning config (objects return `x-amz-version-id: null`), object-lock enforcement limited                                                                                                         |
+| Auth                | Branch-scoped credentials with `storage:read` / `storage:write` scopes mapping to standard `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_ENDPOINT_URL_S3` / `AWS_REGION`. Valid on anchor branch + descendants |
+| Access levels       | `private` (credential required) or `public_read` (immutable after creation; requires Project Admin in per-permission orgs). FixFlow uses `private` only                                                               |
+| Branching           | Buckets/objects branch copy-on-write with the DB branch; child writes invisible to parent; branch reset also resets storage; PITR restore does NOT roll back storage                                                  |
+| Network controls    | IP Allow / Private Networking do **not** protect storage requests — credentials are the control                                                                                                                       |
+| CDN                 | None built in; single-region serving. Public assets would need own CDN — FixFlow files are private, served via presigned URLs                                                                                         |
+| Rate behavior       | May throttle with `503 SlowDown` — retry with backoff                                                                                                                                                                 |
 
 ## 3. Suitability for FixFlow
 
@@ -95,24 +99,24 @@ Sources: `neon.com/docs/storage/overview`, `/docs/storage/buckets`,
 
 ## 4. Alternatives considered
 
-| Provider | Free tier | Payment card | Verdict |
-|---|---|---|---|
-| **Neon Object Storage** | 5 GB/project, no card (Free plan) | No | **Chosen** — verified above; branches with DB; same account |
-| Cloudflare R2 | 10 GB-month free tier generally | **Yes — excluded by brief** (card verification unavailable) | Rejected for v1; natural future adapter (same S3 interface) |
-| AWS S3 | 12-month intro free tier typically | Yes | Rejected: card + account complexity |
-| Supabase Storage | Free tier exists (org quotas) | No (generally) | Rejected: second platform/account for marginal benefit; Neon already chosen |
-| PostgreSQL BYTEA | Uses 1 GB DB quota | — | Rejected per brief |
-| Local filesystem | Dev only | — | `LocalDevStorage` adapter for offline dev only |
+| Provider                | Free tier                          | Payment card                                                | Verdict                                                                     |
+| ----------------------- | ---------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------- |
+| **Neon Object Storage** | 5 GB/project, no card (Free plan)  | No                                                          | **Chosen** — verified above; branches with DB; same account                 |
+| Cloudflare R2           | 10 GB-month free tier generally    | **Yes — excluded by brief** (card verification unavailable) | Rejected for v1; natural future adapter (same S3 interface)                 |
+| AWS S3                  | 12-month intro free tier typically | Yes                                                         | Rejected: card + account complexity                                         |
+| Supabase Storage        | Free tier exists (org quotas)      | No (generally)                                              | Rejected: second platform/account for marginal benefit; Neon already chosen |
+| PostgreSQL BYTEA        | Uses 1 GB DB quota                 | —                                                           | Rejected per brief                                                          |
+| Local filesystem        | Dev only                           | —                                                           | `LocalDevStorage` adapter for offline dev only                              |
 
 ## 5. Free-tier infrastructure summary (all services)
 
-| Service | Free allowance (verified Dec 2026) | On exhaustion |
-|---|---|---|
-| Neon Postgres | 1 GB/project (20 GB account total), 100 CU-hours/project/mo, 10 branches | Writes fail (storage) or compute suspends (CU-hours) — no data deletion |
-| Neon Object Storage | 5 GB/project | Uploads fail; downloads count to egress budget |
-| Neon egress (shared) | 5 GB/project/mo | Compute suspends, HTTP 402 until reset/upgrade |
-| Cloudflare Workers | 100,000 req/day, 10 ms CPU/invocation, 128 MB memory | Error 1027 (fail-closed routes) |
-| Cloudflare Pages | 500 builds/mo/account, unlimited static requests | Builds queue/fail; deployed site unaffected |
+| Service              | Free allowance (verified Dec 2026)                                       | On exhaustion                                                           |
+| -------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| Neon Postgres        | 1 GB/project (20 GB account total), 100 CU-hours/project/mo, 10 branches | Writes fail (storage) or compute suspends (CU-hours) — no data deletion |
+| Neon Object Storage  | 5 GB/project                                                             | Uploads fail; downloads count to egress budget                          |
+| Neon egress (shared) | 5 GB/project/mo                                                          | Compute suspends, HTTP 402 until reset/upgrade                          |
+| Cloudflare Workers   | 100,000 req/day, 10 ms CPU/invocation, 128 MB memory                     | Error 1027 (fail-closed routes)                                         |
+| Cloudflare Pages     | 500 builds/mo/account, unlimited static requests                         | Builds queue/fail; deployed site unaffected                             |
 
 Sources: Neon plans/pricing docs and Cloudflare Workers/Pages limits docs,
 accessed 2026-12-16. Re-verify at Phase 1 provisioning and Phase 9

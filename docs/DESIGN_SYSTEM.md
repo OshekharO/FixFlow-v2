@@ -16,24 +16,24 @@ never hardcode hex values. Light values shown; dark values defined in
 `docs` Phase 3 alongside the theme implementation, keeping identical token
 names.
 
-| Token | Light (starting point) | Use |
-|---|---|---|
-| `--background` | `#FAFAFA` (zinc-50) | App background |
-| `--surface` | `#FFFFFF` | Cards, panels, dialogs |
-| `--surface-hover` | `#F4F4F5` | Row/button hover fills |
-| `--border` | `#E4E4E7` (zinc-200) | Borders, dividers |
-| `--text-primary` | `#18181B` (zinc-900) | Headings, body |
-| `--text-secondary` | `#52525B` (zinc-600) | Supporting text (≥4.5:1 on surface) |
-| `--text-muted` | `#71717A` (zinc-500) | Captions, placeholders (large/non-essential text only) |
-| `--primary` | `#4F46E5` (indigo-600) | Primary actions, links, focus rings, active nav |
-| `--primary-hover` | `#4338CA` (indigo-700) | |
-| `--primary-foreground` | `#FFFFFF` | Text on primary |
-| `--success` | `#047857` (emerald-700 text) / `#D1FAE5` bg | Verified, completed |
-| `--warning` | `#B45309` (amber-700) / `#FEF3C7` bg | Due soon, on hold |
-| `--danger` | `#B91C1C` (red-700) / `#FEE2E2` bg | Overdue, rejected, errors |
-| `--info` | `#1D4ED8` (blue-700) / `#DBEAFE` bg | In progress, neutral info |
-| `--ring` | `#6366F1` (indigo-500) | Focus rings (2px offset) |
-| `--overlay` | `rgba(24,24,27,0.5)` | Dialog/drawer scrim |
+| Token                  | Light (starting point)                      | Use                                                    |
+| ---------------------- | ------------------------------------------- | ------------------------------------------------------ |
+| `--background`         | `#FAFAFA` (zinc-50)                         | App background                                         |
+| `--surface`            | `#FFFFFF`                                   | Cards, panels, dialogs                                 |
+| `--surface-hover`      | `#F4F4F5`                                   | Row/button hover fills                                 |
+| `--border`             | `#E4E4E7` (zinc-200)                        | Borders, dividers                                      |
+| `--text-primary`       | `#18181B` (zinc-900)                        | Headings, body                                         |
+| `--text-secondary`     | `#52525B` (zinc-600)                        | Supporting text (≥4.5:1 on surface)                    |
+| `--text-muted`         | `#71717A` (zinc-500)                        | Captions, placeholders (large/non-essential text only) |
+| `--primary`            | `#4F46E5` (indigo-600)                      | Primary actions, links, focus rings, active nav        |
+| `--primary-hover`      | `#4338CA` (indigo-700)                      |                                                        |
+| `--primary-foreground` | `#FFFFFF`                                   | Text on primary                                        |
+| `--success`            | `#047857` (emerald-700 text) / `#D1FAE5` bg | Verified, completed                                    |
+| `--warning`            | `#B45309` (amber-700) / `#FEF3C7` bg        | Due soon, on hold                                      |
+| `--danger`             | `#B91C1C` (red-700) / `#FEE2E2` bg          | Overdue, rejected, errors                              |
+| `--info`               | `#1D4ED8` (blue-700) / `#DBEAFE` bg         | In progress, neutral info                              |
+| `--ring`               | `#6366F1` (indigo-500)                      | Focus rings (2px offset)                               |
+| `--overlay`            | `rgba(24,24,27,0.5)`                        | Dialog/drawer scrim                                    |
 
 Status/priority colors come only from these semantic tokens:
 priority — critical: danger, high: warning-dark/amber, medium: info,
@@ -51,15 +51,15 @@ Font: **Geist** (primary) with **Inter** fallback stack
 Phase 1 (no external font CDN dependency at runtime if self-hostable;
 verify license/size then). Scale (rem):
 
-| Role | Size/leading | Weight | Use |
-|---|---|---|---|
-| Page title | 1.5/2.0 | 600 | Page H1 |
-| Section title | 1.125/1.5 | 600 | Card/section headings |
-| Card title | 0.9375/1.25 | 600 | Widget titles |
-| Body | 0.875/1.375 | 400 | Default text, tables |
-| Small | 0.8125/1.25 | 400 | Secondary/table metadata |
-| Caption | 0.75/1.0 | 500 uppercase tracking-wide where apt | Labels, eyebrow text |
-| Mono | 0.8125 | 400 tabular-nums | Numbers, IDs (`REQ-1042`), costs |
+| Role          | Size/leading | Weight                                | Use                              |
+| ------------- | ------------ | ------------------------------------- | -------------------------------- |
+| Page title    | 1.5/2.0      | 600                                   | Page H1                          |
+| Section title | 1.125/1.5    | 600                                   | Card/section headings            |
+| Card title    | 0.9375/1.25  | 600                                   | Widget titles                    |
+| Body          | 0.875/1.375  | 400                                   | Default text, tables             |
+| Small         | 0.8125/1.25  | 400                                   | Secondary/table metadata         |
+| Caption       | 0.75/1.0     | 500 uppercase tracking-wide where apt | Labels, eyebrow text             |
+| Mono          | 0.8125       | 400 tabular-nums                      | Numbers, IDs (`REQ-1042`), costs |
 
 Numbers in tables/dashboards use tabular figures. No fluid `vw` font
 scaling; sizes step at breakpoints only.

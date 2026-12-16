@@ -1,0 +1,7 @@
+export * from './types/api.js';
+export * from './schemas/enums.js';
+export * from './schemas/health.js';
+export * from './schemas/storage.js';
+
+export const API_NAME = 'FixFlow API';
+export const API_PREFIX = '/api/v1';
