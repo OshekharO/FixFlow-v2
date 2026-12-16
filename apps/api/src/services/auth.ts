@@ -25,6 +25,19 @@ export interface CreateAuthOptions {
   db?: FixFlowDb | undefined;
   mailer: AuthMailer;
   audit?: ((entry: AuditEntryInput) => Promise<void>) | undefined;
+  /**
+   * Test-only: pre-allocated memory-adapter tables so tests can manipulate
+   * BA-internal rows (e.g. expire a session) and assert enforcement.
+   * Ignored by the production Drizzle factory.
+   */
+  memoryTables?:
+    | {
+        user: Array<Record<string, unknown>>;
+        session: Array<Record<string, unknown>>;
+        account: Array<Record<string, unknown>>;
+        verification: Array<Record<string, unknown>>;
+      }
+    | undefined;
 }
 
 export type AuthInstance = ReturnType<typeof createAuth>;
@@ -219,7 +232,9 @@ export async function createMemoryAuth(options: CreateAuthOptions) {
   };
   return betterAuth({
     ...commonOptions({ ...options, env }, true),
-    database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
+    database: memoryAdapter(
+      options.memoryTables ?? { user: [], session: [], account: [], verification: [] },
+    ),
   });
 }
 

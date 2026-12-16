@@ -1,0 +1,14 @@
+# Phase 2.1 Gate A smoke harness config — workerd runtime only.
+# Run: npx wrangler dev --config scripts/auth-smoke/wrangler.toml --port 8788
+# (from apps/api). Copy .dev.vars.example to .dev.vars first (git-ignored).
+name = "fixflow-auth-smoke"
+main = "entry.ts"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[vars]
+APP_ENV = "development"
+LOG_LEVEL = "info"
+CORS_ORIGINS = "http://localhost:5173"
+BETTER_AUTH_URL = "http://localhost:8788"

@@ -1,0 +1,3 @@
+# Local workerd smoke harness ONLY (dummy secret, never used anywhere else).
+# Copy to .dev.vars in this folder (git-ignored) before running wrangler dev.
+BETTER_AUTH_SECRET=smoke-only-not-a-real-secret-32chars

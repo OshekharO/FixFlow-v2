@@ -8,7 +8,7 @@ import type { AppDeps } from './deps.js';
 import { loggerMiddleware } from './middleware/logger.js';
 import { corsMiddleware } from './middleware/cors.js';
 import { originGuard } from './middleware/origin.js';
-import { apiRateLimiter, authRateLimiter } from './middleware/rate-limit.js';
+import { apiRateLimiter, authRateLimiter, clientIp } from './middleware/rate-limit.js';
 import { AppError, failureBody, successBody } from './lib/errors.js';
 import { health } from './routes/health.js';
 import { devStorageRoutes } from './routes/dev-storage.js';
@@ -112,7 +112,34 @@ export function createApp(deps: AppDeps = {}) {
       throw new AppError('auth_not_configured', 'Authentication is not configured', 503);
     }
     const auth = await resolved.getAuth(c);
-    return auth.handler(c.req.raw);
+    const res = await auth.handler(c.req.raw);
+    // Phase 2.1 (Gate I): Better Auth hooks only observe successes, so audit
+    // failed sign-ins here — actor unknown, no email/token persisted, only
+    // the status code and client IP. Best-effort: never mask the response.
+    const pathname = new URL(c.req.url).pathname;
+    if (c.req.method === 'POST' && pathname.endsWith('/sign-in/email') && res.status >= 400) {
+      try {
+        const store = resolved.getStore?.(c.env) ?? null;
+        await store?.appendAudit({
+          actorUserId: null,
+          organizationId: null,
+          action: 'auth.login_failed',
+          entityType: 'user',
+          entityId: null,
+          metadata: { status: res.status },
+          ipAddress: clientIp(c),
+        });
+      } catch {
+        console.error(
+          JSON.stringify({
+            ts: new Date().toISOString(),
+            event: 'auth_audit_write_failed',
+            action: 'auth.login_failed',
+          }),
+        );
+      }
+    }
+    return res;
   });
 
   app.route('/api/v1', health);
