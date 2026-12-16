@@ -111,6 +111,18 @@ from the `x-organization-id` header, never a client-trusted path id):
 Planned for later phases: `GET/PATCH /organizations/:id` platform surface,
 invitations, `GET/POST /roles`, `PATCH /roles/:id` (custom roles, ADR-0016).
 
+Dashboard (**implemented Phase 3**): `GET /dashboard/overview` behind the
+shared `requireAuth -> tenantContext` chain (tenant from the
+`x-organization-id` header; foreign/suspended orgs → non-disclosing 404).
+Returns enveloped `{ organization, membership|null, superAdminView,
+memberCount|null, recentActivity|null }` where `memberCount` requires
+`organization.members.read` and `recentActivity` (latest 5 audit rows)
+requires `organization.audit.view` — unauthorized slices are `null`,
+never zeroed or fabricated. Super Admin without membership gets
+`superAdminView: true` with `membership: null` and must select an
+organization explicitly; tenant rows are never aggregated cross-org.
+No operational metrics exist until Phases 4–6 ship their tables.
+
 Locations: `GET /locations` (tree or flat list w/ `parentId`), `POST`,
 `PATCH /locations/:id`, `DELETE /locations/:id` (guarded).
 

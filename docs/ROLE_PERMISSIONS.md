@@ -179,3 +179,13 @@ when the requester is unavailable; the requester is the primary verifier.
   assigns to memberships. System roles cannot be deleted; editing them is
   allowed only for Super Admin (Phase 3 scope; Phase 2 ships the seed
   templates + admin UI for role assignment/deactivation).
+- Phase 3 navigation visibility (`apps/web/src/lib/navigation.ts`) is
+  derived from the same server-resolved permission set: Requests needs
+  `requests.view`, Work Orders `work_orders.view`, Technicians
+  `technicians.view`, Assets & Locations `assets.view`, Preventive
+  Maintenance `schedules.manage`, Reports & Analytics `analytics.view`,
+  Organization `organization.settings.manage` or
+  `organization.members.read`. Hiding a link is UX only — ComingSoon
+  pages re-check the permission and the API remains authoritative.
+  Dashboard slices follow the same rule server-side (`null` when the
+  member-read/audit permissions are absent).

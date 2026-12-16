@@ -2,6 +2,30 @@
 
 Format: newest first. Phase-level entries; commit-level detail lives in git history.
 
+## Phase 3 — Application dashboard, navigation & role-aware workspace (2026-12-16)
+
+- Shell: grouped permission-filtered sidebar navigation (Workspace /
+  Maintenance / Operations / Insights / Administration), workspace
+  identity, header org switcher at all breakpoints, accessible account
+  dropdown (Escape/outside-click, focus return), mobile drawer.
+- Routes: `/` Overview dashboard, `/organization` (existing), ComingSoon
+  placeholders for requests (P4), work orders + technicians (P5), assets +
+  preventive maintenance (P6), reports (P8) — permission-gated, no fake
+  CRUD or data; direct access without permission shows denied state.
+- Dashboard: organization summary, persisted member count, caller role,
+  latest-5 audit activity, admin quick links, upcoming-module links,
+  service-status probes. Loading skeleton, error+retry, zero-org create,
+  explicit Super Admin platform view. No operational metrics invented —
+  modules have not shipped.
+- API: `GET /api/v1/dashboard/overview` (shared tenant chain; member
+  count needs `organization.members.read`, activity needs
+  `organization.audit.view`, otherwise `null` slices; foreign/suspended
+  orgs → non-disclosing 404). No migration; RLS still deferred (ADR-0015).
+- Tests: API 63 (dashboard security 9), web 16, shared 2, db 1; Playwright
+  viewports 6/6 (screenshots generated, not visually inspected — image
+  reading unsupported here); integration 4/4 real-backend incl. refresh +
+  org switching. Audit unchanged (4 accepted moderate dev-only esbuild).
+
 ## Phase 2.1 — Backend-auth security verification & hardening (2026-12-16)
 
 - Gate A: workerd smoke harness (`apps/api/scripts/auth-smoke/`) exercises

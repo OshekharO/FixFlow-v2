@@ -1,15 +1,14 @@
 # Implementation Status
 
-**Phase:** 2 — Authentication, sessions, tenancy & RBAC (+ Phase 2.1 hardening)
-**Status:** Implemented locally (backend `8db1732`, frontend `09aa444`,
-Phase 2.1 commits pending). Migration `0001` is applied to live Neon `main`
-and baselined in `drizzle.__drizzle_migrations` (Gate B); atomicity/
-isolation proven on a disposable real-Neon branch (Gate C/G). Auth runtime
-verified in workerd (Gate A) and real-browser flows pass against the smoke
-Worker + Vite dev proxy with no API interception (Gate J). The live storage
-byte round-trip and `db:ping` remain blocked only by this sandbox's DNS
-(see Blocked). Nothing is deployed. Email delivery is deliberately not
-configured in Phase 2 (ADR-0014).
+**Phase:** 3 — Application dashboard, core navigation & role-aware workspace
+**Status:** Implemented locally (Phase 3 commits pending; Phase 2 `8db1732`,
+Phase 2 frontend `09aa444`, Phase 2.1 `91f9d4b`…`4f92e29` preserved).
+Migration `0001` is applied to live Neon `main` and baselined in
+`drizzle.__drizzle_migrations` (Gate B); atomicity/isolation proven on a
+disposable real-Neon branch (Gate C/G). The live storage byte round-trip
+and `db:ping` remain blocked only by this sandbox's DNS (see Blocked).
+Nothing is deployed. Email delivery is deliberately not configured in
+Phase 2 (ADR-0014).
 **Date:** 2026-12-16
 
 ## Completed
@@ -157,6 +156,53 @@ DNS; **requires-config** = production email/CPU plan.
   `npm run storage:live-test` and `npm run db:ping` from a DNS-capable
   environment before claiming live storage evidence.
 
+### Phase 3 (dashboard, navigation, role-aware workspace)
+
+- [x] Shell: grouped permission-filtered sidebar nav (Workspace /
+      Maintenance / Operations / Insights / Administration from
+      `lib/navigation.ts`), workspace identity block, header organization
+      switcher (all breakpoints), accessible account dropdown (identity,
+      org/role + Super Admin badges, sign-out; Escape/outside-click close
+      with focus return), mobile drawer, theme toggle preserved.
+- [x] Routes (`lib/routes.ts`): `/` Overview, `/organization` (existing
+      admin page), and honest ComingSoon pages for `/requests` (Phase 4),
+      `/work-orders` + `/technicians` (Phase 5), `/assets` +
+      `/preventive-maintenance` (Phase 6), `/reports` (Phase 8). Future
+      pages re-check their module permission — direct URL access without
+      it renders permission-denied; no fake CRUD or data anywhere.
+- [x] Dashboard (`HomePage`): organization card, genuine persisted member
+      count, caller role/membership, recent audit activity (latest 5), and
+      quick link to organization management — all from the new
+      `GET /dashboard/overview` endpoint. Slices the caller cannot see are
+      `null` server-side and render as "Unavailable", never `0`. Loading
+      skeleton, API-error-with-retry, zero-organization create form, and
+      explicit Super Admin platform view (no cross-tenant aggregation, no
+      invented platform metrics). Service-status probes retained below.
+- [x] API: `GET /api/v1/dashboard/overview` behind the shared
+      `requireAuth -> tenantContext` chain; member count requires
+      `organization.members.read`, recent activity requires
+      `organization.audit.view`; spoofed/suspended/foreign orgs → same
+      non-disclosing 404. No schema migration (existing tables only); RLS
+      remains deferred per ADR-0015 (application-level enforcement).
+- [x] Role experiences: Super Admin sees explicit platform view/badge and
+      no org data without selecting an org; Org Admin gets settings/
+      members quick links; Facility Manager loses audit slice + settings;
+      Technician loses Technicians/Reports/PM/Administration nav and both
+      dashboard slices; Requester gets the simple workspace (API enforces
+      the same boundaries — hiding links is never the boundary).
+- [x] Tests: API dashboard 9 (anon 401, per-role slices, cross-tenant 404
+      with no id/name leakage, malformed header, multi-org explicit
+      selection, suspended 404, Super Admin explicit view); web 16 (shell,
+      account-menu sign-out, requester nav filtering, dashboard error +
+      zero-org states, org-switch data replacement, ComingSoon gate);
+      Playwright viewports 6/6 (320–1920px, screenshots generated but NOT
+      visually inspected — this environment cannot read images);
+      Playwright integration 4/4 real-backend (register→org, logout,
+      refresh-on-nested-route, org switching). Root totals: API 63, web 16,
+      shared 2, db 1. One transient `sql-atomicity` PGlite failure under
+      full-suite parallel load; passes alone and on full rerun (exit 0).
+      `npm audit`: unchanged 4 moderate dev-only `esbuild` entries.
+
 ## Blocked (environment, not code)
 
 1. **Sandbox DNS cannot resolve Neon hosts.** Node returns `ENOTFOUND` for
@@ -181,11 +227,13 @@ DNS; **requires-config** = production email/CPU plan.
 
 ## Not started (by design — later phases)
 
-Main app UI/dashboard (Phase 3), custom roles/multi-role memberships
-(Phase 3, ADR-0016), requests/work orders/assets/locations (Phases 4–6),
-email provider + invitations + email-verification enforcement (Phase 7),
-RLS (deferred, ADR-0015), MFA (Phase 9). No fake operational data ships
-anywhere; future nav items are disabled.
+Custom roles/multi-role memberships (Phase 3 follow-on per ADR-0016,
+unscheduled), requests (Phase 4), work orders/technicians (Phase 5),
+assets/locations/PM (Phase 6), automation/notifications + email provider
+
+- invitations (Phase 7), analytics (Phase 8), RLS (deferred, ADR-0015),
+  MFA (Phase 9). No fake operational data ships anywhere; future modules
+  render deliberate ComingSoon pages gated by their module permission.
 
 ## Known limitations & unresolved questions
 
@@ -200,13 +248,13 @@ anywhere; future nav items are disabled.
 4. **Free-tier figures are a 2026-12-16 snapshot** — re-verify at deploy.
 5. **License TBD** by owner.
 
-## Next step — Phase 3 prerequisites
+## Next step — Phase 4 prerequisites
 
 1. From a DNS-capable environment: `db:ping`, `storage:live-test` → record
    live evidence (`db:migrate` is a no-op; `0001` already applied/baselined).
 2. Deploy smoke: Better Auth sign-in under Workers Free CPU limits.
-3. Phase 3: app frame/dashboard shell on top of the existing `AppShell`,
-   session/me + org switcher (done), custom-role tables if scheduled.
+3. Phase 4: maintenance requests module (schema, transitions, queue UI)
+   on top of the Phase 3 shell/routes; locations/categories per roadmap.
 
 **Phase 2 completion statement:** Authentication, server-side sessions,
 organization onboarding/tenancy, permission-based RBAC, audit logging, and
