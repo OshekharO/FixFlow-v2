@@ -30,6 +30,8 @@ export interface SessionContextValue {
   currentOrg: CurrentUserResponse['organizations'][number] | null;
   currentOrgId: string | null;
   tenant: TenantOrganizationResponse | null;
+  /** True while the selected organization's tenant context is resolving. */
+  isTenantLoading: boolean;
   permissions: readonly string[];
   isSuperAdmin: boolean;
   hasPermission: (permission: string) => boolean;
@@ -137,6 +139,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       currentOrg,
       currentOrgId,
       tenant,
+      // Pending only counts when a tenant query is actually expected;
+      // zero-organization users never have one in flight.
+      isTenantLoading: Boolean(currentOrgId) && tenantQuery.isPending,
       permissions,
       isSuperAdmin: me?.user.platformRole === 'super_admin',
       hasPermission: (permission: string) => permissions.includes(permission),
@@ -152,6 +157,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     currentOrg,
     currentOrgId,
     tenantQuery.data,
+    tenantQuery.isPending,
     switchOrganization,
     signOut,
     refreshSession,

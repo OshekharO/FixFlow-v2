@@ -5,6 +5,7 @@ const WIDTHS = [320, 375, 768, 1024, 1440, 1920] as const;
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const ORG_ID = '22222222-2222-4222-8222-222222222222';
 const MEMBERSHIP_ID = '33333333-3333-4333-8333-333333333333';
+const AUDIT_ID = '66666666-6666-4666-8666-666666666666';
 const NOW = '2026-01-01T00:00:00.000Z';
 
 /**
@@ -47,6 +48,46 @@ for (const width of WIDTHS) {
           },
         });
       }
+      if (url.includes('/api/v1/dashboard/overview')) {
+        return fulfill({
+          data: {
+            organization: {
+              id: ORG_ID,
+              name: 'Acme Facilities',
+              slug: 'acme',
+              status: 'active',
+              createdAt: NOW,
+              updatedAt: NOW,
+            },
+            membership: {
+              id: MEMBERSHIP_ID,
+              organizationId: ORG_ID,
+              userId: USER_ID,
+              role: 'org_admin',
+              status: 'active',
+              email: 'alex@example.com',
+              name: 'Alex Rivera',
+              joinedAt: NOW,
+              createdAt: NOW,
+              updatedAt: NOW,
+            },
+            superAdminView: false,
+            memberCount: 2,
+            recentActivity: [
+              {
+                id: AUDIT_ID,
+                organizationId: ORG_ID,
+                actorUserId: USER_ID,
+                action: 'organization.created',
+                entityType: 'organization',
+                entityId: ORG_ID,
+                metadata: {},
+                createdAt: NOW,
+              },
+            ],
+          },
+        });
+      }
       if (url.includes('/api/v1/organization')) {
         return fulfill({
           data: {
@@ -70,7 +111,18 @@ for (const width of WIDTHS) {
               createdAt: NOW,
               updatedAt: NOW,
             },
-            permissions: ['organization.read'],
+            permissions: [
+              'organization.read',
+              'organization.settings.manage',
+              'organization.members.read',
+              'organization.audit.view',
+              'requests.view',
+              'work_orders.view',
+              'technicians.view',
+              'assets.view',
+              'schedules.manage',
+              'analytics.view',
+            ],
             superAdminView: false,
           },
         });
@@ -99,7 +151,8 @@ for (const width of WIDTHS) {
 
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: /welcome to fixflow/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /overview/i })).toBeVisible();
+    await expect(page.getByText(/persisted membership records/i)).toBeVisible();
 
     const overflow = await page.evaluate(() => {
       const doc = document.documentElement;

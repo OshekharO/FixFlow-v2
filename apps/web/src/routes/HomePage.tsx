@@ -1,113 +1,293 @@
-import { ClipboardList } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowRight, Building2, CalendarDays, CircleAlert, History, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { PERMISSIONS, dashboardOverviewResponseSchema } from '@fixflow/shared';
 import { CreateOrganizationForm } from '@/components/CreateOrganizationForm';
+import { EmptyState } from '@/components/EmptyState';
+import { PageHeader } from '@/components/PageHeader';
 import { ApiStatusCard, DatabaseStatusCard, StorageStatusCard } from '@/components/SystemStatus';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { fetchData } from '@/lib/api';
+import { NAV_SECTIONS, roleLabel } from '@/lib/navigation';
+import { ROUTES } from '@/lib/routes';
 import { useSession } from '@/lib/session';
 
-const TOKEN_DEMOS = [
-  { label: 'Primary', swatch: 'bg-primary', text: 'text-primary-foreground' },
-  { label: 'Surface', swatch: 'bg-surface border border-border', text: 'text-foreground' },
-  { label: 'Success', swatch: 'bg-success-bg', text: 'text-success' },
-  { label: 'Warning', swatch: 'bg-warning-bg', text: 'text-warning' },
-] as const;
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function humanizeAction(action: string): string {
+  const words = action.replace(/[._]/g, ' ').trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : action;
+}
+
+function DashboardSkeleton() {
+  return (
+    <div className="flex flex-col gap-4" role="status" aria-label="Loading overview">
+      <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">
+        {[0, 1, 2].map((index) => (
+          <div key={index} className="h-28 animate-pulse rounded-lg bg-surface-hover" />
+        ))}
+      </div>
+      <div className="h-40 animate-pulse rounded-lg bg-surface-hover" />
+    </div>
+  );
+}
+
+function ServiceStatus() {
+  return (
+    <section aria-label="Service status" className="flex min-w-0 flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-lg font-semibold">Service status</h2>
+        <Badge tone="info">Infrastructure verification</Badge>
+      </div>
+      <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <ApiStatusCard />
+        <DatabaseStatusCard />
+        <StorageStatusCard />
+      </div>
+    </section>
+  );
+}
 
 /**
- * Signed-in landing: system status probes plus the first-run organization
- * prompt. No operational data is fabricated here — request/work-order
- * modules render as roadmap placeholders until their phases ship.
+ * Phase 3 dashboard overview. Every number shown comes from persisted
+ * records via GET /dashboard/overview (organization, memberships, audit
+ * log) — there are no operational metrics yet because the maintenance
+ * modules have not shipped, and slices the caller's permissions do not
+ * cover render as unavailable rather than as a misleading zero.
  */
 export default function HomePage() {
-  const { user, organizations } = useSession();
+  const { user, organizations, currentOrg, currentOrgId, tenant, isSuperAdmin, hasPermission } =
+    useSession();
+
+  const overviewQuery = useQuery({
+    queryKey: ['dashboard', currentOrgId],
+    queryFn: () =>
+      fetchData('/api/v1/dashboard/overview', dashboardOverviewResponseSchema, {
+        organizationId: currentOrgId ?? undefined,
+      }),
+    enabled: Boolean(currentOrgId),
+  });
+
   const hasNoOrganization = organizations.length === 0;
+  const overview = overviewQuery.data ?? null;
+  const upcoming = NAV_SECTIONS.flatMap((section) => section.items).filter(
+    (item) => item.phase && item.anyOf.some((perm) => hasPermission(perm)),
+  );
+  const canManageOrganization =
+    hasPermission(PERMISSIONS.organizationSettingsManage) ||
+    hasPermission(PERMISSIONS.organizationMembersRead);
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight">Welcome to FixFlow</h1>
-        <p className="mt-1 max-w-2xl text-sm text-text-secondary">
-          {user ? `Signed in as ${user.name || user.email}. ` : ''}A maintenance request management
-          platform for facility teams. This shell verifies the technical foundation — frontend, API,
-          database, and file storage — before business modules land in later phases.
-        </p>
-      </div>
+      <PageHeader
+        title="Overview"
+        description={
+          currentOrg
+            ? `${currentOrg.name} · ${roleLabel(currentOrg.role)} workspace. Maintenance modules arrive in later phases — everything below is live, persisted organization data.`
+            : 'Your FixFlow workspace at a glance.'
+        }
+      >
+        {tenant?.superAdminView ? <Badge tone="warning">Platform view</Badge> : null}
+        {isSuperAdmin && !tenant?.superAdminView ? <Badge tone="info">Super Admin</Badge> : null}
+      </PageHeader>
 
       {hasNoOrganization ? (
         <Card>
           <CardHeader>
-            <CardTitle>Create your organization</CardTitle>
+            <CardTitle>
+              {isSuperAdmin
+                ? 'Platform workspace — no organization selected'
+                : 'Create your organization'}
+            </CardTitle>
             <CardDescription>
-              You are not a member of any organization yet. Create one to start — you become its
-              organization admin. Or open{' '}
-              <Link to="/organization" className="text-primary hover:underline">
-                Organization
-              </Link>{' '}
-              for the same form.
+              {isSuperAdmin
+                ? 'You are signed in as a platform Super Admin, not as a member of an organization. Create an organization to bootstrap one as its admin, or use the organization switcher once you administer one. Platform-wide tenant data is never aggregated here.'
+                : 'You are not a member of any organization yet. Create one to start — you become its organization admin. Or open the Organization page for the same form.'}
             </CardDescription>
           </CardHeader>
           <CardContent className="max-w-md">
             <CreateOrganizationForm />
           </CardContent>
         </Card>
-      ) : null}
-
-      <section aria-label="System status" className="flex min-w-0 flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-lg font-semibold">System status</h2>
-          <Badge tone="info">Infrastructure verification</Badge>
-        </div>
-        <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          <ApiStatusCard />
-          <DatabaseStatusCard />
-          <StorageStatusCard />
-        </div>
-      </section>
-
-      <section aria-label="Maintenance requests" className="min-w-0">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <ClipboardList className="size-5 text-primary" aria-hidden />
-              Maintenance requests
-            </CardTitle>
-            <CardDescription>
-              Request intake, triage, and verification workflows are implemented in Phase 4.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col items-start gap-3">
-            <p className="text-sm text-text-secondary">
-              No maintenance requests exist yet. When the requests module ships, this area becomes
-              the live queue — nothing is simulated here.
+      ) : overviewQuery.isPending ? (
+        <DashboardSkeleton />
+      ) : overviewQuery.isError || !overview ? (
+        <EmptyState
+          icon={CircleAlert}
+          title="Overview unavailable"
+          description="We could not load your organization overview. Your session is still valid — please retry."
+        >
+          <Button type="button" variant="secondary" onClick={() => void overviewQuery.refetch()}>
+            Retry
+          </Button>
+        </EmptyState>
+      ) : (
+        <>
+          {tenant?.superAdminView ? (
+            <p className="max-w-2xl text-sm text-text-secondary">
+              You are viewing <strong>{overview.organization.name}</strong> with platform Super
+              Admin access. This is not an organization membership — organization-level actions you
+              take here are audited as platform access.
             </p>
-            <Button variant="secondary" disabled title="Available in Phase 4">
-              Create request — Phase 4
-            </Button>
-          </CardContent>
-        </Card>
-      </section>
+          ) : null}
 
-      <section
-        aria-label="Responsive layout and theme tokens"
-        className="flex min-w-0 flex-col gap-4"
-      >
-        <h2 className="text-lg font-semibold">Layout &amp; theme tokens</h2>
-        <p className="max-w-2xl text-sm text-text-secondary">
-          One column on phones, two on small tablets, four on wide screens. Toggle the theme (top
-          right) to preview the dark token set — every surface below flips without code changes.
-        </p>
-        <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {TOKEN_DEMOS.map((token) => (
-            <div
-              key={token.label}
-              className={`flex h-16 min-w-0 items-end rounded-lg p-3 ${token.swatch} ${token.text}`}
-            >
-              <span className="text-xs font-medium">{token.label}</span>
+          <section aria-label="Organization summary" className="min-w-0">
+            <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Building2 className="size-4 text-primary" aria-hidden />
+                    Organization
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-1">
+                  <p className="truncate text-lg font-semibold">{overview.organization.name}</p>
+                  <p className="text-sm text-text-secondary">
+                    {overview.organization.slug} · {overview.organization.status}
+                  </p>
+                  <p className="text-sm text-text-muted">
+                    Created {formatDate(overview.organization.createdAt)}
+                  </p>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Users className="size-4 text-primary" aria-hidden />
+                    Members
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-1">
+                  {overview.memberCount !== null ? (
+                    <>
+                      <p className="text-lg font-semibold">
+                        {overview.memberCount}{' '}
+                        <span className="text-sm font-normal text-text-secondary">
+                          {overview.memberCount === 1 ? 'member' : 'members'}
+                        </span>
+                      </p>
+                      <p className="text-sm text-text-muted">Persisted membership records</p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-lg font-semibold">Unavailable</p>
+                      <p className="text-sm text-text-muted">
+                        Member counts are not visible with your current permissions.
+                      </p>
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <CalendarDays className="size-4 text-primary" aria-hidden />
+                    Your role
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-1">
+                  <p className="text-lg font-semibold">
+                    {overview.membership ? roleLabel(overview.membership.role) : 'Super Admin'}
+                  </p>
+                  <p className="text-sm text-text-secondary">
+                    {overview.membership
+                      ? `Member since ${
+                          overview.membership.joinedAt
+                            ? formatDate(overview.membership.joinedAt)
+                            : formatDate(overview.membership.createdAt)
+                        }`
+                      : 'Platform-level access (no membership)'}
+                  </p>
+                  {user ? <p className="truncate text-sm text-text-muted">{user.email}</p> : null}
+                </CardContent>
+              </Card>
             </div>
-          ))}
-        </div>
-      </section>
+          </section>
+
+          {canManageOrganization ? (
+            <section aria-label="Quick links" className="flex min-w-0 flex-wrap gap-2">
+              <Button variant="secondary" asChild>
+                <Link to={ROUTES.organization}>
+                  Manage organization
+                  <ArrowRight aria-hidden />
+                </Link>
+              </Button>
+            </section>
+          ) : null}
+
+          {overview.recentActivity !== null ? (
+            <section aria-label="Recent activity" className="min-w-0">
+              <h2 className="flex items-center gap-2 text-lg font-semibold">
+                <History className="size-5 text-primary" aria-hidden />
+                Recent activity
+              </h2>
+              {overview.recentActivity.length === 0 ? (
+                <p className="mt-2 text-sm text-text-secondary">
+                  No activity has been recorded in this organization yet.
+                </p>
+              ) : (
+                <ul className="mt-3 divide-y divide-border border-y border-border">
+                  {overview.recentActivity.map((entry) => (
+                    <li
+                      key={entry.id}
+                      className="flex min-w-0 flex-wrap items-baseline gap-x-3 py-2.5"
+                    >
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                        {humanizeAction(entry.action)}
+                      </span>
+                      <time className="text-xs text-text-muted" dateTime={entry.createdAt}>
+                        {formatDate(entry.createdAt)}
+                      </time>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          ) : null}
+
+          {upcoming.length > 0 ? (
+            <section aria-label="Upcoming modules" className="min-w-0">
+              <h2 className="text-lg font-semibold">Upcoming modules</h2>
+              <p className="mt-1 max-w-2xl text-sm text-text-secondary">
+                These areas are part of the roadmap and are not available yet. No data is shown for
+                them until each module ships with real records.
+              </p>
+              <ul className="mt-3 divide-y divide-border border-y border-border">
+                {upcoming.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <li key={item.to}>
+                      <Link
+                        to={item.to}
+                        className="flex min-h-11 min-w-0 items-center gap-3 py-2.5 hover:text-primary"
+                      >
+                        <Icon className="size-4 shrink-0 text-text-secondary" aria-hidden />
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                          {item.label}
+                        </span>
+                        <Badge tone="neutral">{item.phase}</Badge>
+                        <ArrowRight className="size-4 shrink-0 text-text-muted" aria-hidden />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
+        </>
+      )}
+
+      <ServiceStatus />
     </div>
   );
 }
