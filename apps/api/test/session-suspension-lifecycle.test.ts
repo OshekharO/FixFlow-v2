@@ -27,10 +27,7 @@ interface Fixture {
     membershipId: string,
     role: string,
   ) => Promise<Response>;
-  createOrg: (
-    cookie: string,
-    name: string,
-  ) => Promise<{ orgId: string; membershipId: string }>;
+  createOrg: (cookie: string, name: string) => Promise<{ orgId: string; membershipId: string }>;
   seedMembership: (
     orgId: string,
     userId: string,
@@ -274,7 +271,7 @@ describe('Phase 10.3.1: Session suspension enforcement (Gate B)', () => {
     await f.suspendOrg(sa.cookie, orgId);
 
     // The other active org still works.
-    const res = await f.overview( otherOwner.cookie, otherOrgId);
+    const res = await f.overview(otherOwner.cookie, otherOrgId);
     expect(res.status).toBe(200);
   });
 
@@ -291,11 +288,17 @@ describe('Phase 10.3.1: Session suspension enforcement (Gate B)', () => {
     // Super admin can still list organizations through the platform endpoint.
     res = await f.authed(sa.cookie, '/api/v1/platform/organizations');
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { data: { organizations: Array<{ id: string; status: string }> } };
-    expect(body.data.organizations.some((o) => o.id === orgId && o.status === 'suspended')).toBe(true);
+    const body = (await res.json()) as {
+      data: { organizations: Array<{ id: string; status: string }> };
+    };
+    expect(body.data.organizations.some((o) => o.id === orgId && o.status === 'suspended')).toBe(
+      true,
+    );
 
     // Platform audit logs require a live database; verify via the store directly instead.
-    const suspendAudit = f.store.audits.find((a) => a.action === 'organization.suspended' && a.organizationId === orgId);
+    const suspendAudit = f.store.audits.find(
+      (a) => a.action === 'organization.suspended' && a.organizationId === orgId,
+    );
     expect(suspendAudit).toBeDefined();
     expect(suspendAudit?.actorUserId).toBe(sa.userId);
   });
@@ -351,7 +354,7 @@ describe('Phase 10.3.1: Reactivation, membership, and role correctness (Gate C)'
     const victimMembershipId = f.seedMembership(orgId, victim.userId, 'requester', 'active');
 
     // Victim can access before deactivation.
-    let res = await f.overview( victim.cookie, orgId);
+    let res = await f.overview(victim.cookie, orgId);
     expect(res.status).toBe(200);
 
     // Deactivate the victim's membership (owner does it).
@@ -359,7 +362,7 @@ describe('Phase 10.3.1: Reactivation, membership, and role correctness (Gate C)'
     expect(res.status).toBe(200);
 
     // Denied after deactivation.
-    res = await f.overview( victim.cookie, orgId);
+    res = await f.overview(victim.cookie, orgId);
     expect(res.status).toBe(404);
 
     // Suspend then reactivate the org.
@@ -368,7 +371,7 @@ describe('Phase 10.3.1: Reactivation, membership, and role correctness (Gate C)'
     await f.reactivateOrg(sa.cookie, orgId);
 
     // Deactivated membership remains denied after org reactivation.
-    res = await f.overview( victim.cookie, orgId);
+    res = await f.overview(victim.cookie, orgId);
     expect(res.status).toBe(404);
   });
 
@@ -380,7 +383,7 @@ describe('Phase 10.3.1: Reactivation, membership, and role correctness (Gate C)'
     const removedUser = await f.signUp('Removed', 'removed@example.com');
     // No membership is ever created for this user in the org.
 
-    const res = await f.overview( removedUser.cookie, orgId);
+    const res = await f.overview(removedUser.cookie, orgId);
     expect(res.status).toBe(404);
   });
 

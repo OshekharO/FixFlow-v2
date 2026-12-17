@@ -9,6 +9,7 @@ import { loggerMiddleware } from './middleware/logger.js';
 import { corsMiddleware } from './middleware/cors.js';
 import { originGuard } from './middleware/origin.js';
 import { apiRateLimiter, authRateLimiter, clientIp } from './middleware/rate-limit.js';
+import { isProduction, mailjetConfigured } from './env.js';
 import { AppError, failureBody, successBody } from './lib/errors.js';
 import { health } from './routes/health.js';
 import { devStorageRoutes } from './routes/dev-storage.js';
@@ -24,7 +25,7 @@ import { notificationsRoutes } from './routes/notifications.js';
 import { analyticsRoutes } from './routes/analytics.js';
 import { platformRoutes } from './routes/platform.js';
 import { createAuth, type AuthInstance } from './services/auth.js';
-import { DevMailer, type AuthMailer } from './services/mailer.js';
+import { DevMailer, createMailjetMailer, type AuthMailer } from './services/mailer.js';
 import { createDrizzleIdentityStore, type IdentityStore } from './services/identity/store.js';
 import { createDrizzleRequestsStore, type RequestsStore } from './services/requests/store.js';
 import {
@@ -65,9 +66,7 @@ export function dbForUrl(databaseUrl: string): FixFlowDb {
   return db;
 }
 
-export function defaultDeps(
-  mailer: AuthMailer = new DevMailer(true),
-): Required<
+export function defaultDeps(): Required<
   Pick<
     AppDeps,
     | 'getStore'
@@ -80,6 +79,7 @@ export function defaultDeps(
     | 'getAutomationRulesStore'
     | 'getNotificationsStore'
     | 'getAutomationEngine'
+    | 'getMailer'
   >
 > {
   const getStore = (env: AppEnv['Bindings']): IdentityStore | null => {
@@ -139,14 +139,24 @@ export function defaultDeps(
       throw new AppError('auth_not_configured', 'Authentication is not configured', 503);
     }
     const store = getStore(env);
+
+    // Resolve mailer: use Mailjet in production when configured, otherwise DevMailer
+    const resolvedMailer: AuthMailer = mailjetConfigured(env)
+      ? (createMailjetMailer(env) as AuthMailer)
+      : new DevMailer(isProduction(env));
+
     return createAuth({
       env,
       db: dbForUrl(env.DATABASE_URL),
-      // Production mailer is replaced by a real provider in Phase 7;
-      // DevMailer(production=true) logs `mail_not_configured` only.
-      mailer,
+      mailer: resolvedMailer,
       audit: store ? (entry) => store.appendAudit(entry) : undefined,
     }) as AuthInstance;
+  };
+
+  const getMailer = (env: AppEnv['Bindings']): AuthMailer => {
+    return mailjetConfigured(env)
+      ? (createMailjetMailer(env) as AuthMailer)
+      : new DevMailer(isProduction(env));
   };
 
   return {
@@ -160,6 +170,7 @@ export function defaultDeps(
     getAutomationRulesStore,
     getNotificationsStore,
     getAutomationEngine,
+    getMailer,
   };
 }
 
@@ -177,6 +188,7 @@ export function createApp(deps: AppDeps = {}) {
     getAutomationRulesStore: deps.getAutomationRulesStore ?? prod.getAutomationRulesStore,
     getNotificationsStore: deps.getNotificationsStore ?? prod.getNotificationsStore,
     getAutomationEngine: deps.getAutomationEngine ?? prod.getAutomationEngine,
+    getMailer: deps.getMailer ?? prod.getMailer,
     resolveUserId: deps.resolveUserId,
     rateLimits: deps.rateLimits,
     now: deps.now,
@@ -190,6 +202,11 @@ export function createApp(deps: AppDeps = {}) {
   app.use(secureHeaders());
   app.use('/api/v1/*', originGuard());
   app.use('/api/v1/*', apiRateLimiter(resolved.rateLimits?.apiPerMinute ?? 600, resolved.now));
+  // Make resolved deps available to middleware/helpers (e.g., getMailer).
+  app.use('*', async (c, next) => {
+    c.set('resolvedDeps', resolved);
+    await next();
+  });
 
   app.get('/api/v1', (c) =>
     c.json(

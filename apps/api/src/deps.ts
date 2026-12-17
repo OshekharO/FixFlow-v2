@@ -10,6 +10,7 @@ import type { PreventiveMaintenanceStore } from './services/preventive-maintenan
 import type { AutomationRulesStore } from './services/automation/store.js';
 import type { AutomationEngine } from './services/automation/engine.js';
 import type { NotificationsStore } from './services/notifications/store.js';
+import type { AuthMailer } from './services/mailer.js';
 
 /**
  * Dependency injection surface for createApp(). Production defaults are
@@ -37,6 +38,8 @@ export interface AppDeps {
   getNotificationsStore?: (env: AppEnv['Bindings']) => NotificationsStore | null;
   /** Resolve a Better Auth instance for this request. */
   getAuth?: ((c: Context<AppEnv>) => Promise<AuthInstance> | AuthInstance) | undefined;
+  /** Resolve the auth mailer for this env. */
+  getMailer?: ((env: AppEnv['Bindings']) => AuthMailer) | undefined;
   /**
    * Test-only session shortcut: resolve the authenticated user id directly
    * (skips Better Auth getSession). Never set in production wiring.

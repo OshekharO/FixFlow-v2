@@ -24,6 +24,11 @@ export interface Bindings {
   STORAGE_DEV_ROUTES?: string;
   /** Smoke-harness only (scripts/auth-smoke): enables the seed-membership seam. Never set in production. */
   SMOKE_SEED?: string;
+  /** Mailjet Send API v3.1 credentials (server-side secrets). */
+  MAILJET_API_KEY?: string;
+  MAILJET_API_SECRET?: string;
+  MAILJET_FROM_EMAIL?: string;
+  MAILJET_FROM_NAME?: string;
 }
 
 import type {
@@ -47,6 +52,7 @@ export interface Variables {
   user?: UserProfile;
   tenant?: TenantContext;
   identityStore?: IdentityStore;
+  resolvedDeps?: import('./deps.js').AppDeps;
 }
 
 export type AppEnv = { Bindings: Bindings; Variables: Variables };
@@ -62,4 +68,8 @@ export function storageConfigured(env: Bindings): boolean {
     env.AWS_SECRET_ACCESS_KEY &&
     env.STORAGE_BUCKET,
   );
+}
+
+export function mailjetConfigured(env: Bindings): boolean {
+  return Boolean(env.MAILJET_API_KEY && env.MAILJET_API_SECRET && env.MAILJET_FROM_EMAIL);
 }

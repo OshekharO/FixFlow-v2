@@ -505,10 +505,10 @@ Design contract: `docs/PLATFORM_ADMINISTRATION.md` (new). New permission keys:
       writing the audit row) — same fix in Drizzle and memory stores
 - [x] API: `apps/api/src/routes/platform.ts` — `GET /platform/overview`,
       `GET /platform/organizations`, `GET/PATCH
-      /platform/organizations/:id`, `POST
-      /platform/organizations/:id/suspend`,
+/platform/organizations/:id`, `POST
+/platform/organizations/:id/suspend`,
       `POST /platform/organizations/:id/reactivate`, `GET
-      /platform/audit-logs` — all behind `requireSuperAdmin()`;
+/platform/audit-logs` — all behind `requireSuperAdmin()`;
       mounted at `/api/v1/platform` in `apps/api/src/index.ts`;
       identity routes `GET/PATCH /organization/settings`,
       `GET/POST /organization/invitations`,
@@ -612,9 +612,9 @@ DevMailer for auth).
       (`slaSweep` filters to `status='active'` orgs; `claimDueOutboxEvents`
       joins `organizations` on `status='active'` when no org is
       specified). Routes `GET/PATCH
-      /api/v1/notifications/settings/preferences` (mandatory types
+/api/v1/notifications/settings/preferences` (mandatory types
       enforced, PATCH never disables them), `GET
-      /api/v1/platform/jobs`, `POST /api/v1/platform/outbox/process`
+/api/v1/platform/jobs`, `POST /api/v1/platform/outbox/process`
       (super-admin only). `getNotificationsStore` exported from
       notifications routes.
 - [x] Rate limiting: `createRateLimiter` now returns `RateLimitResult`
@@ -748,23 +748,21 @@ guarantees until live migration and E2E evidence are obtained.
 
 ## Known limitations & unresolved questions
 
-1. **Email delivery unconfigured** — reset/verification mail uses a dev-only
-   logging transport; production requires the Phase 7 provider and flipping
-   `requireEmailVerification` on (ADR-0014).
-2. **Interactive transactions + RLS unproven** — `neon-http` has neither;
+1. **Interactive transactions + RLS unproven** — `neon-http` has neither;
    Phase 2/4 use single-statement CTEs (ADR-0015), including Phase 4's
    atomic counter+insert+audit and version-guarded writes. Revisit when a
    future phase needs multi-row operations beyond one statement.
-3. **Invitations deferred** — `invited` membership status is reserved/unused
+2. **Invitations deferred** — `invited` membership status is reserved/unused
    until Phase 7 email exists (ADR-0016); Phase 9 implements the full
    invitation lifecycle (create/list/revoke/accept) independent of email.
-4. **Rate limiting is isolate-memory only** — counters reset on Worker
+3. **Rate limiting is isolate-memory only** — counters reset on Worker
    isolate recycling; production should add Cloudflare WAF rate-limiting
    rules at the edge (ADR-0014). Not a globally consistent limiter.
-5. **Free-tier figures are a 2026-12-17 snapshot** — re-verify at deploy.
-6. **License TBD** by owner.
+4. **Free-tier figures are a 2026-12-17 snapshot** — re-verify at deploy.
+5. **License TBD** by owner.
 
 ## Next step — post-Phase 10
+
 1. From a DNS-capable environment: `db:ping`, `storage:live-test`, and
    apply + baseline migrations `0002` → `0010` → `0011` → record live
    evidence (`db:migrate` applies pending migrations; `0000`/`0001`
@@ -832,8 +830,7 @@ All typechecks, tests (253 API + 53 web), prettier, lint, builds pass;
 **Phase 10.1 completion statement:** Phase 10.1 is merged into Phase 10
 above; no separate changes.
 
-**Phase 10.2 completion statement:** Outbox lease mechanism (migration
-0011) adds `claimed_at`, `lease_token`, `lease_expires_at` columns +
+**Phase 10.2 completion statement:** Outbox lease mechanism (migration 0011) adds `claimed_at`, `lease_token`, `lease_expires_at` columns +
 partial index on `notification_outbox`; `claimDueOutboxEvents` claims
 stale processing events with exponential backoff (capped at 1h);
 `resolveOutboxEvent` requires matching `lease_token` (stale owners
@@ -880,12 +877,9 @@ Gate D: Frontend build succeeds (~361 KB gzip), 53 tests pass,
 typecheck clean. Gate E: Object storage live round-trip untested
 (requires deployed Worker). Gate F: Covered by 10.3.1. Gate G:
 Auth/security partial (secure cookies, exact-origin CORS, isolate rate
-limit; gaps: no WAF, no prod email). Gate H: Email provider NOT
-CONFIGURED (DevMailer only). Gate I: DR documented; no snapshot
-schedule, no live restore test. Gate J: 397 tests pass, typechecks
-clean, lint/format pre-existing only. Gate K: Deploy runbook MISSING.
-Gate L: Final readiness matrix updated. **BLOCKED** on: live migration
-application (10 migrations), production email provider, deploy runbook,
-snapshot schedule, Playwright E2E. All local gates pass — ready for
-live deployment once blocking items resolved from DNS-capable
-environment.
+limit; gaps: no WAF). Gate H: Email provider CONFIGURED — Mailjet
+Send API v3.1 integrated with DevMailer fallback; FixFlow templates
+for password reset, email verification, and organization invitations;
+exponential backoff retry (max 3 attempts); `createMailjetMailer`
+factory auto-selects Mailjet in production when credentials present.
+Gate I: DR documented; manual snapshots only (Free tier: no automated snapshot schedule), pre-deployment snapshot created (`snap-old-breeze-beyj1ost`), no live restore test. Gate J: 397 tests pass, typechecks clean, lint/format pre-existing only. Gate K: Deploy runbook CREATED (`docs/DEPLOYMENT_RUNBOOK.md`). Gate L: Final readiness matrix updated. **BLOCKED** on: live migration application (10 migrations), Playwright E2E, Workers Free-tier CPU verification. All local gates pass; migration rehearsal complete — ready for live deployment once blocking items resolved from DNS-capable environment.

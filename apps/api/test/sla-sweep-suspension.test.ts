@@ -59,9 +59,7 @@ async function getSlaState(
   table: 'maintenance_requests' | 'work_orders',
   id: string,
 ): Promise<string | null> {
-  const result = await db.execute(
-    `SELECT sla_state FROM ${table} WHERE id = '${id}'`,
-  );
+  const result = await db.execute(`SELECT sla_state FROM ${table} WHERE id = '${id}'`);
   const rows = (result as unknown as { rows: [{ sla_state: string | null }] }).rows;
   return rows.length > 0 ? rows[0]!.sla_state : null;
 }
@@ -92,9 +90,13 @@ describe('Phase 10.3.1: SLA sweep suspension enforcement (Gate E)', () => {
     expect(result.notifications).toBe(1);
 
     // Active org request should be breached
-    expect(await getSlaState(db, 'maintenance_requests', '11111111-1111-4111-8111-111111111111')).toBe('breached');
+    expect(
+      await getSlaState(db, 'maintenance_requests', '11111111-1111-4111-8111-111111111111'),
+    ).toBe('breached');
     // Suspended org request should NOT be touched
-    expect(await getSlaState(db, 'maintenance_requests', '22222222-2222-4222-8222-222222222222')).toBe('on_track');
+    expect(
+      await getSlaState(db, 'maintenance_requests', '22222222-2222-4222-8222-222222222222'),
+    ).toBe('on_track');
 
     // No notifications for suspended org
     expect(await countNotifications(db, SUSPENDED_ORG)).toBe(0);
@@ -114,10 +116,16 @@ describe('Phase 10.3.1: SLA sweep suspension enforcement (Gate E)', () => {
        VALUES ('33333333-3333-4333-8333-333333333333', '${ACTIVE_ORG}', 'MR-1002', '${MEMBERSHIP_ID}', 'electrical', 'Outlet sparking', 'Outlet sparks', 'submitted', '${pastDue}', 'on_track')`,
     );
 
-    const result = await slaSweep('postgresql://localhost/test', { organizationId: ACTIVE_ORG }, db);
+    const result = await slaSweep(
+      'postgresql://localhost/test',
+      { organizationId: ACTIVE_ORG },
+      db,
+    );
 
     expect(result.breached).toBe(1);
-    expect(await getSlaState(db, 'maintenance_requests', '33333333-3333-4333-8333-333333333333')).toBe('breached');
+    expect(
+      await getSlaState(db, 'maintenance_requests', '33333333-3333-4333-8333-333333333333'),
+    ).toBe('breached');
   });
 
   it('explicit suspended orgId returns zero results', async () => {
@@ -143,7 +151,9 @@ describe('Phase 10.3.1: SLA sweep suspension enforcement (Gate E)', () => {
     expect(result.warnings).toBe(0);
     expect(result.resolved).toBe(0);
     expect(result.notifications).toBe(0);
-    expect(await getSlaState(db, 'maintenance_requests', '44444444-4444-4444-8444-444444444444')).toBe('on_track');
+    expect(
+      await getSlaState(db, 'maintenance_requests', '44444444-4444-4444-8444-444444444444'),
+    ).toBe('on_track');
     expect(await countNotifications(db, SUSPENDED_ORG)).toBe(0);
   });
 
@@ -178,7 +188,11 @@ describe('Phase 10.3.1: SLA sweep suspension enforcement (Gate E)', () => {
     );
 
     // Record state before
-    const beforeState = await getSlaState(db, 'maintenance_requests', '66666666-6666-4666-8666-666666666666');
+    const beforeState = await getSlaState(
+      db,
+      'maintenance_requests',
+      '66666666-6666-4666-8666-666666666666',
+    );
     const beforeNotifications = await countNotifications(db, SUSPENDED_ORG);
 
     const result = await slaSweep(
@@ -195,7 +209,9 @@ describe('Phase 10.3.1: SLA sweep suspension enforcement (Gate E)', () => {
       notifications: 0,
     });
     // State unchanged
-    expect(await getSlaState(db, 'maintenance_requests', '66666666-6666-4666-8666-666666666666')).toBe(beforeState);
+    expect(
+      await getSlaState(db, 'maintenance_requests', '66666666-6666-4666-8666-666666666666'),
+    ).toBe(beforeState);
     expect(await countNotifications(db, SUSPENDED_ORG)).toBe(beforeNotifications);
   });
 
@@ -229,8 +245,12 @@ describe('Phase 10.3.1: SLA sweep suspension enforcement (Gate E)', () => {
     const result = await slaSweep('postgresql://localhost/test', {}, db);
 
     expect(result.breached).toBe(2);
-    expect(await getSlaState(db, 'work_orders', '77777777-7777-4777-8777-777777777777')).toBe('breached');
-    expect(await getSlaState(db, 'work_orders', '88888888-8888-4888-8888-888888888888')).toBe('on_track');
+    expect(await getSlaState(db, 'work_orders', '77777777-7777-4777-8777-777777777777')).toBe(
+      'breached',
+    );
+    expect(await getSlaState(db, 'work_orders', '88888888-8888-4888-8888-888888888888')).toBe(
+      'on_track',
+    );
     expect(await countNotifications(db, SUSPENDED_ORG)).toBe(0);
   });
 });

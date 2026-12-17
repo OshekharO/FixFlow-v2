@@ -6,8 +6,9 @@ environment (the dev sandbox cannot reach Neon hosts due to DNS `ENOTFOUND`).
 ## 1. Backup strategy
 
 **Database:** Neon automatic snapshots (scheduled via `set_snapshot_schedule`)
-+ point-in-time restore (history retention window, default 7 days on Free).
-Branches are copy-on-write; each branch gets its own snapshot history.
+
+- point-in-time restore (history retention window, default 7 days on Free).
+  Branches are copy-on-write; each branch gets its own snapshot history.
 
 **Object storage:** Neon Object Storage buckets are branch-scoped — each
 branch has its own copy of files. No cross-region replication on Free tier.
@@ -73,13 +74,13 @@ guarantees.
 
 ## 5. Incident response
 
-| Symptom | First response |
-|---------|---------------|
-| `/ready` returns `database: error` | Check Neon status page (`list_incidents`); verify compute is not suspended; check IP allow list |
-| `/ready` returns `migrationCount: null` | Migrations table missing — run `db:migrate` from DNS-capable env |
-| Rate-limit 429 on auth endpoints | Wait for `Retry-After` seconds; production should add Cloudflare WAF rules |
-| Outbox events stuck in `processing` | Check `next_retry_at` — events become claimable again after retry interval; check deliver callback logs |
-| Background job failing repeatedly | Check `last_error`; after `max_attempts` (3) the job is marked `failed` |
+| Symptom                                 | First response                                                                                          |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `/ready` returns `database: error`      | Check Neon status page (`list_incidents`); verify compute is not suspended; check IP allow list         |
+| `/ready` returns `migrationCount: null` | Migrations table missing — run `db:migrate` from DNS-capable env                                        |
+| Rate-limit 429 on auth endpoints        | Wait for `Retry-After` seconds; production should add Cloudflare WAF rules                              |
+| Outbox events stuck in `processing`     | Check `next_retry_at` — events become claimable again after retry interval; check deliver callback logs |
+| Background job failing repeatedly       | Check `last_error`; after `max_attempts` (3) the job is marked `failed`                                 |
 
 ## 6. What is NOT covered
 

@@ -18,21 +18,21 @@ Each job has `job_type`, optional `organization_id` (null = platform-wide),
 
 ## 2. Store operations
 
-| Method | Description |
-|--------|-------------|
-| `createBackgroundJob` | Enqueues a `pending` job with `next_run_at = now()` |
+| Method                   | Description                                                                                                    |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `createBackgroundJob`    | Enqueues a `pending` job with `next_run_at = now()`                                                            |
 | `claimDueBackgroundJobs` | Atomically claims due pending jobs (CTE), sets `processing`, increments attempts, schedules next retry 30s out |
-| `resolveBackgroundJob` | Resolves as `completed` / `failed` / re-queued as `pending` (retry) |
-| `listBackgroundJobs` | Lists with optional org / jobType / status filters and cursor pagination (created_at cursor) |
+| `resolveBackgroundJob`   | Resolves as `completed` / `failed` / re-queued as `pending` (retry)                                            |
+| `listBackgroundJobs`     | Lists with optional org / jobType / status filters and cursor pagination (created_at cursor)                   |
 
 Claim uses a CTE (`WITH to_claim AS (...) UPDATE ... WHERE id IN (...) RETURNING`)
 for atomic single-statement semantics on `neon-http` (ADR-0015).
 
 ## 3. API route
 
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| GET | `/api/v1/platform/jobs` | super-admin only | List background jobs with filters + cursor pagination |
+| Method | Path                    | Auth             | Description                                           |
+| ------ | ----------------------- | ---------------- | ----------------------------------------------------- |
+| GET    | `/api/v1/platform/jobs` | super-admin only | List background jobs with filters + cursor pagination |
 
 Query params: `jobType`, `status` (`pending\|processing\|completed\|failed`),
 `limit` (1–100, default 50), `cursor` (job id for created_at-based pagination).
@@ -40,6 +40,7 @@ Query params: `jobType`, `status` (`pending\|processing\|completed\|failed`),
 ## 4. Frontend
 
 `/super-admin/jobs` (`SuperAdminJobsPage`):
+
 - Job list with status/type filters and status summary cards
 - Process-outbox action (triggers `POST /api/v1/platform/outbox/process`)
 - Super-admin only; invisible to non-super-admin users in the nav

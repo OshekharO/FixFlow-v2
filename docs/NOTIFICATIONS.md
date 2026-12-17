@@ -10,11 +10,13 @@ Every membership gets a preference row for each known type. Mandatory types
 are always enabled and cannot be disabled by the user.
 
 **Mandatory (always on):**
+
 - `auth.security` — security events (sign-in from new device, password change)
 - `system.maintenance` — platform maintenance windows
 - `billing.alert` — billing/quota warnings
 
 **Optional (user-togglable):**
+
 - `request.status_changed`, `request.assigned`, `request.priority_changed`
 - `work_order.assigned`, `work_order.completion_submitted`,
   `work_order.completion_verified`, `work_order.completion_rejected`
@@ -58,11 +60,11 @@ provider replaces this callback.
 
 ## 3. API routes
 
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| GET | `/api/v1/notifications/settings/preferences` | auth + `notifications.view` | List all preference types with effective enabled state |
-| PATCH | `/api/v1/notifications/settings/preferences` | auth + `notifications.view` | Upsert preferences (mandatory forced on) |
-| POST | `/api/v1/platform/outbox/process` | super-admin only | Claim + deliver due outbox events (dev: logging callback) |
+| Method | Path                                         | Auth                        | Description                                               |
+| ------ | -------------------------------------------- | --------------------------- | --------------------------------------------------------- |
+| GET    | `/api/v1/notifications/settings/preferences` | auth + `notifications.view` | List all preference types with effective enabled state    |
+| PATCH  | `/api/v1/notifications/settings/preferences` | auth + `notifications.view` | Upsert preferences (mandatory forced on)                  |
+| POST   | `/api/v1/platform/outbox/process`            | super-admin only            | Claim + deliver due outbox events (dev: logging callback) |
 
 ## 4. Delivery guarantees
 
@@ -78,6 +80,7 @@ provider replaces this callback.
 ## 5. Frontend
 
 `/settings/notifications` (`NotificationPreferencesPage`):
+
 - Mandatory types render as always-on, read-only toggles.
 - Optional types are togglable with auto-save via PATCH.
 - The page reflects the effective preference set from the API (mandatory +

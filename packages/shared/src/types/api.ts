@@ -16,6 +16,7 @@ export type ErrorCode =
   | 'auth_not_configured'
   | 'storage_unavailable'
   | 'database_unavailable'
+  | 'mailer_unavailable'
   | 'internal_error';
 
 export interface ApiErrorBody {

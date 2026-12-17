@@ -37,6 +37,14 @@ export function getStore(
   return store;
 }
 
+export function getMailer(c: Context<AppEnv>): import('../services/mailer.js').AuthMailer {
+  const deps = c.get('resolvedDeps') as import('../deps.js').AppDeps | undefined;
+  if (!deps?.getMailer) {
+    throw new AppError('mailer_unavailable', 'Mailer is not configured', 503);
+  }
+  return deps.getMailer(c.env);
+}
+
 export const requireAuth = (deps: AppDeps) =>
   createMiddleware<AppEnv>(async (c, next) => {
     const store = deps.getStore?.(c.env) ?? null;

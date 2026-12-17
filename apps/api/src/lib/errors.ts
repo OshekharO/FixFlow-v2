@@ -14,6 +14,7 @@ const STATUS_BY_CODE: Record<ErrorCode, ContentfulStatusCode> = {
   auth_not_configured: 503,
   storage_unavailable: 503,
   database_unavailable: 503,
+  mailer_unavailable: 503,
   internal_error: 500,
 };
 

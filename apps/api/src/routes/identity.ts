@@ -16,7 +16,13 @@ import {
 import type { AppEnv } from '../env.js';
 import type { AppDeps } from '../deps.js';
 import { AppError, failureBody, successBody } from '../lib/errors.js';
-import { getStore, requireAuth, requirePermission, tenantContext } from '../middleware/auth.js';
+import {
+  getStore,
+  getMailer,
+  requireAuth,
+  requirePermission,
+  tenantContext,
+} from '../middleware/auth.js';
 import { clientIp } from '../middleware/rate-limit.js';
 import { membershipToJson, organizationToJson, auditLogToJson } from '../lib/serialize.js';
 
@@ -513,8 +519,9 @@ export function identityRoutes(deps: AppDeps) {
     zValidator('json', organizationInvitationRequestSchema),
     async (c) => {
       const tenant = c.get('tenant')!;
-      const _profile = c.get('user')!;
+      const profile = c.get('user')!;
       const store = getStore(c);
+      const mailer = getMailer(c);
       const { email, role } = c.req.valid('json');
       const membership = tenant.membership;
       if (!membership) throw new AppError('not_found', 'Membership not found', 404);
@@ -538,6 +545,28 @@ export function identityRoutes(deps: AppDeps) {
         createdByMembershipId: membership.id,
         ipAddress: clientIp(c),
       });
+
+      // Send invitation email (non-blocking: failure is logged but doesn't fail the request)
+      try {
+        const acceptUrl = `${c.env.BETTER_AUTH_URL ?? ''}/accept-invitation/${invitation.id}`;
+        await mailer.sendInvitation({
+          to: email,
+          url: acceptUrl,
+          organizationName: tenant.organization.name,
+          inviterName: profile.name ?? undefined,
+        });
+      } catch (err) {
+        console.error(
+          JSON.stringify({
+            ts: new Date().toISOString(),
+            event: 'invitation_email_failed',
+            invitationId: invitation.id,
+            email,
+            error: err instanceof Error ? err.message : 'unknown error',
+          }),
+        );
+      }
+
       return c.json(
         successBody(
           {
