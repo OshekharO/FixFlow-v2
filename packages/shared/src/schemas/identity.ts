@@ -109,6 +109,75 @@ export const auditLogResponseSchema = z.object({
   createdAt: z.iso.datetime(),
 });
 
+/** Phase 9: Organization settings (timezone + currency). */
+export const organizationSettingsResponseSchema = z.object({
+  id: z.uuid(),
+  organizationId: z.uuid(),
+  timezone: z.string(),
+  currency: z.string(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const organizationSettingsUpdateSchema = z
+  .object({
+    timezone: z.string().optional(),
+    currency: z.string().optional(),
+  })
+  .strict();
+
+export type OrganizationSettingsResponse = z.infer<typeof organizationSettingsResponseSchema>;
+
+/** Phase 9: Organization invitation (create + response). */
+export const organizationInvitationRequestSchema = z
+  .object({
+    email: z.string().email(),
+    role: z.enum(['org_admin', 'facility_manager', 'technician', 'requester']),
+  })
+  .strict();
+
+export const organizationInvitationResponseSchema = z.object({
+  id: z.uuid(),
+  organizationId: z.uuid(),
+  email: z.string().email(),
+  role: z.enum(['org_admin', 'facility_manager', 'technician', 'requester']),
+  status: z.enum(['pending', 'revoked', 'used', 'expired']),
+  expiresAt: z.iso.datetime(),
+  createdByMembershipId: z.uuid(),
+  createdAt: z.iso.datetime(),
+  usedAt: z.iso.datetime().nullable(),
+});
+
+export type OrganizationInvitationRequest = z.infer<typeof organizationInvitationRequestSchema>;
+export type OrganizationInvitationResponse = z.infer<typeof organizationInvitationResponseSchema>;
+
+/** Phase 9: Platform-level organization view (Super Admin). */
+export const platformOrganizationResponseSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  slug: z.string(),
+  status: z.enum(['active', 'suspended', 'archived']),
+  membershipCount: z.number().int().nonnegative(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  suspendedAt: z.iso.datetime().nullable(),
+  suspensionReason: z.string().nullable(),
+});
+
+export type PlatformOrganizationResponse = z.infer<typeof platformOrganizationResponseSchema>;
+
+/** Phase 9: Platform overview metrics (Super Admin). */
+export const platformOverviewResponseSchema = z.object({
+  totalOrganizations: z.number().int().nonnegative(),
+  activeOrganizations: z.number().int().nonnegative(),
+  suspendedOrganizations: z.number().int().nonnegative(),
+  totalUsers: z.number().int().nonnegative(),
+  activeMemberships: z.number().int().nonnegative(),
+  pendingInvitations: z.number().int().nonnegative(),
+});
+
+export type PlatformOverviewResponse = z.infer<typeof platformOverviewResponseSchema>;
+
 export type OrganizationResponse = z.infer<typeof organizationResponseSchema>;
 export type MembershipResponse = z.infer<typeof membershipResponseSchema>;
 export type CurrentUserResponse = z.infer<typeof currentUserResponseSchema>;

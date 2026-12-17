@@ -19,6 +19,14 @@ import AutomationRulesPage from '@/routes/automation/AutomationRulesPage';
 import NotificationsPage from '@/routes/notifications/NotificationsPage';
 import OrganizationPage from '@/routes/OrganizationPage';
 import ReportsPage from '@/routes/reports/ReportsPage';
+import SuperAdminDashboardPage from '@/routes/super-admin/SuperAdminDashboardPage';
+import SuperAdminOrganizationsPage from '@/routes/super-admin/SuperAdminOrganizationsPage';
+import SuperAdminAuditLogsPage from '@/routes/super-admin/SuperAdminAuditLogsPage';
+import OrganizationSettingsPage from '@/routes/settings/OrganizationSettingsPage';
+import OrganizationMembersPage from '@/routes/settings/OrganizationMembersPage';
+import OrganizationRolesPage from '@/routes/settings/OrganizationRolesPage';
+import OrganizationInvitationsPage from '@/routes/settings/OrganizationInvitationsPage';
+import OrganizationAuditLogsPage from '@/routes/settings/OrganizationAuditLogsPage';
 import ForgotPasswordPage from '@/routes/auth/ForgotPasswordPage';
 import LoginPage from '@/routes/auth/LoginPage';
 import RegisterPage from '@/routes/auth/RegisterPage';
@@ -70,6 +78,44 @@ const router = createBrowserRouter([
           {
             path: ROUTES.reports,
             element: <ReportsPage />,
+          },
+          // Phase 9: Platform administration (Super Admin)
+          {
+            path: ROUTES.superAdmin,
+            element: <SuperAdminDashboardPage />,
+          },
+          {
+            path: ROUTES.superAdminOrganizations,
+            element: <SuperAdminOrganizationsPage />,
+          },
+          {
+            path: `${ROUTES.superAdminOrganizations}/:organizationId`,
+            element: <SuperAdminOrganizationsPage />,
+          },
+          {
+            path: ROUTES.superAdminAuditLogs,
+            element: <SuperAdminAuditLogsPage />,
+          },
+          // Phase 9: Organization settings (tenant-scoped)
+          {
+            path: ROUTES.settingsOrganization,
+            element: <OrganizationSettingsPage />,
+          },
+          {
+            path: ROUTES.settingsMembers,
+            element: <OrganizationMembersPage />,
+          },
+          {
+            path: ROUTES.settingsRoles,
+            element: <OrganizationRolesPage />,
+          },
+          {
+            path: ROUTES.settingsInvitations,
+            element: <OrganizationInvitationsPage />,
+          },
+          {
+            path: ROUTES.settingsAuditLogs,
+            element: <OrganizationAuditLogsPage />,
           },
         ],
       },

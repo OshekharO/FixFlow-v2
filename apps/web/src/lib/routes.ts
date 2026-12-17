@@ -18,6 +18,16 @@ export const ROUTES = {
   reports: '/reports',
   automation: '/automation',
   notifications: '/notifications',
+  // Phase 9: Platform administration (Super Admin)
+  superAdmin: '/super-admin',
+  superAdminOrganizations: '/super-admin/organizations',
+  superAdminAuditLogs: '/super-admin/audit-logs',
+  // Phase 9: Organization settings (tenant-scoped)
+  settingsOrganization: '/settings/organization',
+  settingsMembers: '/settings/members',
+  settingsRoles: '/settings/roles',
+  settingsAuditLogs: '/settings/audit-logs',
+  settingsInvitations: '/settings/invitations',
 } as const;
 
 /** Concrete detail path for a persisted maintenance request. */
@@ -28,4 +38,9 @@ export function requestDetailPath(requestId: string): string {
 /** Concrete detail path for a persisted work order (Phase 5). */
 export function workOrderDetailPath(workOrderId: string): string {
   return `/work-orders/${workOrderId}`;
+}
+
+/** Concrete path for a platform organization detail page (Phase 9). */
+export function superAdminOrganizationPath(organizationId: string): string {
+  return `/super-admin/organizations/${organizationId}`;
 }

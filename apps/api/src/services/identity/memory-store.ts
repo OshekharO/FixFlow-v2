@@ -21,6 +21,24 @@ export class MemoryIdentityStore implements IdentityStore {
   readonly users = new Map<string, UserProfile>();
   readonly organizations = new Map<string, OrganizationView>();
   readonly memberships = new Map<string, MembershipView>();
+  readonly settings = new Map<
+    string,
+    { timezone: string; currency: string; createdAt: Date; updatedAt: Date }
+  >();
+  readonly invitations = new Map<
+    string,
+    {
+      id: string;
+      organizationId: string;
+      email: string;
+      role: string;
+      status: string;
+      expiresAt: Date;
+      createdByMembershipId: string;
+      createdAt: Date;
+      usedAt: Date | null;
+    }
+  >();
   readonly audits: Array<AuditLogView & { actorMembershipId: string | null }> = [];
 
   seedUser(profile: UserProfile): void {
@@ -75,6 +93,8 @@ export class MemoryIdentityStore implements IdentityStore {
       name: args.name,
       slug: args.slug,
       status: 'active',
+      suspendedAt: null,
+      suspensionReason: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -256,5 +276,204 @@ export class MemoryIdentityStore implements IdentityStore {
       total: mine.length,
       rows: mine.slice(page.offset, page.offset + page.limit),
     };
+  }
+
+  async listOrganizations(): Promise<OrganizationView[]> {
+    return Array.from(this.organizations.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async getOrganizationSettings(organizationId: string) {
+    const s = this.settings.get(organizationId);
+    if (!s) return null;
+    return {
+      id: organizationId,
+      organizationId,
+      timezone: s.timezone,
+      currency: s.currency,
+      createdAt: s.createdAt,
+      updatedAt: s.updatedAt,
+    };
+  }
+
+  async updateOrganizationSettings(args: {
+    organizationId: string;
+    timezone?: string;
+    currency?: string;
+    actorUserId: string;
+    actorMembershipId: string | null;
+    ipAddress?: string | null;
+  }): Promise<boolean> {
+    const existing = this.settings.get(args.organizationId);
+    if (!existing) return false;
+    this.settings.set(args.organizationId, {
+      timezone: args.timezone ?? existing.timezone,
+      currency: args.currency ?? existing.currency,
+      createdAt: existing.createdAt,
+      updatedAt: new Date(),
+    });
+    this.audits.push({
+      id: crypto.randomUUID(),
+      organizationId: args.organizationId,
+      actorUserId: args.actorUserId,
+      actorMembershipId: args.actorMembershipId,
+      action: 'organization.settings_updated',
+      entityType: 'organization_settings',
+      entityId: args.organizationId,
+      metadata: { timezone: args.timezone, currency: args.currency },
+      createdAt: new Date(),
+    });
+    return true;
+  }
+
+  async suspendOrganization(args: {
+    organizationId: string;
+    reason?: string | null;
+    actorUserId: string;
+    actorMembershipId: string | null;
+    ipAddress?: string | null;
+  }): Promise<boolean> {
+    const org = this.organizations.get(args.organizationId);
+    if (!org) return false;
+    org.status = 'suspended';
+    org.suspendedAt = new Date();
+    org.suspensionReason = args.reason ?? null;
+    org.updatedAt = new Date();
+    this.audits.push({
+      id: crypto.randomUUID(),
+      organizationId: org.id,
+      actorUserId: args.actorUserId,
+      actorMembershipId: args.actorMembershipId,
+      action: 'organization.suspended',
+      entityType: 'organization',
+      entityId: org.id,
+      metadata: { reason: args.reason ?? null },
+      createdAt: new Date(),
+    });
+    return true;
+  }
+
+  async reactivateOrganization(args: {
+    organizationId: string;
+    actorUserId: string;
+    actorMembershipId: string | null;
+    ipAddress?: string | null;
+  }): Promise<boolean> {
+    const org = this.organizations.get(args.organizationId);
+    if (!org) return false;
+    org.status = 'active';
+    org.suspendedAt = null;
+    org.suspensionReason = null;
+    org.updatedAt = new Date();
+    this.audits.push({
+      id: crypto.randomUUID(),
+      organizationId: org.id,
+      actorUserId: args.actorUserId,
+      actorMembershipId: args.actorMembershipId,
+      action: 'organization.reactivated',
+      entityType: 'organization',
+      entityId: org.id,
+      metadata: {},
+      createdAt: new Date(),
+    });
+    return true;
+  }
+
+  async listInvitations(organizationId: string) {
+    return Array.from(this.invitations.values())
+      .filter((i) => i.organizationId === organizationId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  async createInvitation(args: {
+    organizationId: string;
+    email: string;
+    role: string;
+    expiresAt: Date;
+    createdByMembershipId: string;
+    ipAddress?: string | null;
+  }) {
+    const id = crypto.randomUUID();
+    const invitation = {
+      id,
+      organizationId: args.organizationId,
+      email: args.email,
+      role: args.role,
+      status: 'pending',
+      expiresAt: args.expiresAt,
+      createdByMembershipId: args.createdByMembershipId,
+      createdAt: new Date(),
+      usedAt: null,
+    };
+    this.invitations.set(id, invitation);
+    this.audits.push({
+      id: crypto.randomUUID(),
+      organizationId: args.organizationId,
+      actorUserId: this.memberships.get(args.createdByMembershipId)?.userId ?? null,
+      actorMembershipId: args.createdByMembershipId,
+      action: 'organization.invitation_created',
+      entityType: 'organization_invitation',
+      entityId: id,
+      metadata: { email: args.email, role: args.role },
+      createdAt: new Date(),
+    });
+    return invitation;
+  }
+
+  async revokeInvitation(args: {
+    organizationId: string;
+    invitationId: string;
+    actorUserId: string;
+    actorMembershipId: string | null;
+    ipAddress?: string | null;
+  }): Promise<boolean> {
+    const invitation = this.invitations.get(args.invitationId);
+    if (!invitation || invitation.organizationId !== args.organizationId) return false;
+    if (invitation.status !== 'pending') return false;
+    invitation.status = 'revoked';
+    this.audits.push({
+      id: crypto.randomUUID(),
+      organizationId: args.organizationId,
+      actorUserId: args.actorUserId,
+      actorMembershipId: args.actorMembershipId,
+      action: 'organization.invitation_revoked',
+      entityType: 'organization_invitation',
+      entityId: args.invitationId,
+      metadata: {},
+      createdAt: new Date(),
+    });
+    return true;
+  }
+
+  async getInvitationByToken(_tokenHash: string) {
+    for (const inv of this.invitations.values()) {
+      // Memory store doesn't store tokenHash; return null (tests use Drizzle store)
+      return null;
+    }
+    return null;
+  }
+
+  async acceptInvitation(args: {
+    invitationId: string;
+    organizationId: string;
+    userId: string;
+  }): Promise<boolean> {
+    const invitation = this.invitations.get(args.invitationId);
+    if (!invitation || invitation.organizationId !== args.organizationId) return false;
+    if (invitation.status !== 'pending') return false;
+    if (invitation.expiresAt < new Date()) return false;
+    invitation.status = 'used';
+    invitation.usedAt = new Date();
+    this.audits.push({
+      id: crypto.randomUUID(),
+      organizationId: args.organizationId,
+      actorUserId: args.userId,
+      actorMembershipId: null,
+      action: 'organization.invitation_accepted',
+      entityType: 'organization_invitation',
+      entityId: args.invitationId,
+      metadata: {},
+      createdAt: new Date(),
+    });
+    return true;
   }
 }

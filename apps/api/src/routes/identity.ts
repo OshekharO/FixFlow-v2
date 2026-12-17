@@ -5,6 +5,8 @@ import {
   PERMISSIONS,
   ROLE_PERMISSIONS,
   createOrganizationRequestSchema,
+  organizationInvitationRequestSchema,
+  organizationSettingsUpdateSchema,
   switchOrganizationRequestSchema,
   updateOrganizationRequestSchema,
   updateMemberRoleRequestSchema,
@@ -412,6 +414,173 @@ export function identityRoutes(deps: AppDeps) {
       },
     });
   });
+
+  // ---- Organization settings ---------------------------------------------------
+  tenantRoutes.get(
+    '/settings',
+    requirePermission(PERMISSIONS.organizationSettingsManage),
+    async (c) => {
+      const tenant = c.get('tenant')!;
+      const store = getStore(c);
+      const settings = await store.getOrganizationSettings(tenant.organization.id);
+      if (!settings) throw new AppError('not_found', 'Organization settings not found', 404);
+      return c.json(
+        successBody(
+          {
+            settings: {
+              id: settings.id,
+              organizationId: settings.organizationId,
+              timezone: settings.timezone,
+              currency: settings.currency,
+              createdAt: settings.createdAt.toISOString(),
+              updatedAt: settings.updatedAt.toISOString(),
+            },
+          },
+          c.get('requestId'),
+        ),
+      );
+    },
+  );
+
+  tenantRoutes.patch(
+    '/settings',
+    requirePermission(PERMISSIONS.organizationSettingsManage),
+    zValidator('json', organizationSettingsUpdateSchema),
+    async (c) => {
+      const tenant = c.get('tenant')!;
+      const profile = c.get('user')!;
+      const store = getStore(c);
+      const { timezone, currency } = c.req.valid('json');
+      const ok = await store.updateOrganizationSettings({
+        organizationId: tenant.organization.id,
+        ...(timezone !== undefined ? { timezone } : {}),
+        ...(currency !== undefined ? { currency } : {}),
+        actorUserId: profile.id,
+        actorMembershipId: tenant.membership?.id ?? null,
+        ipAddress: clientIp(c),
+      });
+      if (!ok) throw new AppError('not_found', 'Organization settings not found', 404);
+      const updated = await store.getOrganizationSettings(tenant.organization.id);
+      return c.json(
+        successBody(
+          {
+            settings: {
+              id: updated!.id,
+              organizationId: updated!.organizationId,
+              timezone: updated!.timezone,
+              currency: updated!.currency,
+              createdAt: updated!.createdAt.toISOString(),
+              updatedAt: updated!.updatedAt.toISOString(),
+            },
+          },
+          c.get('requestId'),
+        ),
+      );
+    },
+  );
+
+  // ---- Invitations -------------------------------------------------------------
+  tenantRoutes.get(
+    '/invitations',
+    requirePermission(PERMISSIONS.organizationMembersInvite),
+    async (c) => {
+      const tenant = c.get('tenant')!;
+      const store = getStore(c);
+      const invitations = await store.listInvitations(tenant.organization.id);
+      return c.json(
+        successBody(
+          {
+            invitations: invitations.map((inv) => ({
+              id: inv.id,
+              email: inv.email,
+              role: inv.role,
+              status: inv.status,
+              expiresAt: inv.expiresAt.toISOString(),
+              createdByMembershipId: inv.createdByMembershipId,
+              createdAt: inv.createdAt.toISOString(),
+              usedAt: inv.usedAt ? inv.usedAt.toISOString() : null,
+            })),
+          },
+          c.get('requestId'),
+        ),
+      );
+    },
+  );
+
+  tenantRoutes.post(
+    '/invitations',
+    requirePermission(PERMISSIONS.organizationMembersInvite),
+    zValidator('json', organizationInvitationRequestSchema),
+    async (c) => {
+      const tenant = c.get('tenant')!;
+      const _profile = c.get('user')!;
+      const store = getStore(c);
+      const { email, role } = c.req.valid('json');
+      const membership = tenant.membership;
+      if (!membership) throw new AppError('not_found', 'Membership not found', 404);
+
+      // Check for existing pending invitation to same email
+      const existing = await store.listInvitations(tenant.organization.id);
+      const duplicate = existing.find(
+        (i) => i.email.toLowerCase() === email.toLowerCase() && i.status === 'pending',
+      );
+      if (duplicate) {
+        throw new AppError('conflict', 'A pending invitation already exists for this email', 409);
+      }
+
+      // Invitation expires in 7 days
+      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      const invitation = await store.createInvitation({
+        organizationId: tenant.organization.id,
+        email,
+        role,
+        expiresAt,
+        createdByMembershipId: membership.id,
+        ipAddress: clientIp(c),
+      });
+      return c.json(
+        successBody(
+          {
+            invitation: {
+              id: invitation.id,
+              email: invitation.email,
+              role: invitation.role,
+              status: invitation.status,
+              expiresAt: invitation.expiresAt.toISOString(),
+              createdByMembershipId: invitation.createdByMembershipId,
+              createdAt: invitation.createdAt.toISOString(),
+              usedAt: invitation.usedAt ? invitation.usedAt.toISOString() : null,
+            },
+          },
+          c.get('requestId'),
+        ),
+        201,
+      );
+    },
+  );
+
+  tenantRoutes.post(
+    '/invitations/:invitationId/revoke',
+    requirePermission(PERMISSIONS.organizationMembersInvite),
+    async (c) => {
+      const tenant = c.get('tenant')!;
+      const profile = c.get('user')!;
+      const store = getStore(c);
+      const invitationId = c.req.param('invitationId');
+      if (!uuidParam.safeParse(invitationId).success) {
+        throw new AppError('not_found', 'Invitation not found', 404);
+      }
+      const ok = await store.revokeInvitation({
+        organizationId: tenant.organization.id,
+        invitationId,
+        actorUserId: profile.id,
+        actorMembershipId: tenant.membership?.id ?? null,
+        ipAddress: clientIp(c),
+      });
+      if (!ok) throw new AppError('not_found', 'Invitation not found', 404);
+      return c.json(successBody({ ok: true }, c.get('requestId')));
+    },
+  );
 
   routes.route('/organization', tenantRoutes);
   return routes;

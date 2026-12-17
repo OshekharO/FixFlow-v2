@@ -38,6 +38,9 @@ export const organizations = pgTable(
     name: text('name').notNull(),
     slug: text('slug').notNull().unique(),
     status: organizationStatusEnum('status').notNull().default('active'),
+    suspendedAt: timestamp('suspended_at', { withTimezone: true }),
+    suspendedByMembershipId: uuid('suspended_by_membership_id'),
+    suspensionReason: text('suspension_reason'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
@@ -54,6 +57,7 @@ export const organizationSettings = pgTable('organization_settings', {
     .unique()
     .references(() => organizations.id, { onDelete: 'cascade' }),
   timezone: text('timezone').notNull().default('UTC'),
+  currency: text('currency').notNull().default('USD'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true })
     .notNull()

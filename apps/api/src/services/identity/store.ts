@@ -1,7 +1,15 @@
 import { and, count, desc, eq } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
 import type { FixFlowDb } from '@fixflow/db';
-import { auditLogs, organizations, organizationMemberships, user } from '@fixflow/db';
+import {
+  auditLogs,
+  organizationInvitations,
+  organizationMemberships,
+  organizationSettings,
+  organizations,
+  user,
+} from '@fixflow/db';
 import type { OrganizationRole } from '@fixflow/shared';
 
 /**
@@ -26,6 +34,8 @@ export interface OrganizationView {
   name: string;
   slug: string;
   status: string;
+  suspendedAt: Date | null;
+  suspensionReason: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -46,6 +56,27 @@ export interface MembershipView {
 export interface MembershipWithOrganization {
   membership: MembershipView;
   organization: OrganizationView;
+}
+
+export interface OrganizationSettingsView {
+  id: string;
+  organizationId: string;
+  timezone: string;
+  currency: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface OrganizationInvitationView {
+  id: string;
+  organizationId: string;
+  email: string;
+  role: string;
+  status: string;
+  expiresAt: Date;
+  createdByMembershipId: string;
+  createdAt: Date;
+  usedAt: Date | null;
 }
 
 export interface AuditEntryInput {
@@ -75,6 +106,16 @@ export type MemberMutationResult = 'updated' | 'not_found' | 'last_owner_protect
 export interface IdentityStore {
   getUserProfile(userId: string): Promise<UserProfile | null>;
   getOrganizationById(organizationId: string): Promise<OrganizationView | null>;
+  listOrganizations(): Promise<OrganizationView[]>;
+  getOrganizationSettings(organizationId: string): Promise<OrganizationSettingsView | null>;
+  updateOrganizationSettings(args: {
+    organizationId: string;
+    timezone?: string;
+    currency?: string;
+    actorUserId: string;
+    actorMembershipId: string | null;
+    ipAddress?: string | null;
+  }): Promise<boolean>;
   getMembership(organizationId: string, userId: string): Promise<MembershipView | null>;
   listMembershipsForUser(userId: string): Promise<MembershipWithOrganization[]>;
   slugExists(slug: string): Promise<boolean>;
@@ -89,6 +130,19 @@ export interface IdentityStore {
   updateOrganization(args: {
     organizationId: string;
     name: string;
+    actorUserId: string;
+    actorMembershipId: string | null;
+    ipAddress?: string | null;
+  }): Promise<boolean>;
+  suspendOrganization(args: {
+    organizationId: string;
+    reason: string | null;
+    actorUserId: string;
+    actorMembershipId: string | null;
+    ipAddress?: string | null;
+  }): Promise<boolean>;
+  reactivateOrganization(args: {
+    organizationId: string;
     actorUserId: string;
     actorMembershipId: string | null;
     ipAddress?: string | null;
@@ -110,6 +164,30 @@ export interface IdentityStore {
     actorMembershipId: string | null;
     ipAddress?: string | null;
   }): Promise<MemberMutationResult>;
+  listInvitations(organizationId: string): Promise<OrganizationInvitationView[]>;
+  createInvitation(args: {
+    organizationId: string;
+    email: string;
+    role: string;
+    expiresAt: Date;
+    createdByMembershipId: string;
+    ipAddress?: string | null;
+  }): Promise<OrganizationInvitationView>;
+  revokeInvitation(args: {
+    organizationId: string;
+    invitationId: string;
+    actorUserId: string;
+    actorMembershipId: string | null;
+    ipAddress?: string | null;
+  }): Promise<boolean>;
+  getInvitationByToken(tokenHash: string): Promise<OrganizationInvitationView | null>;
+  acceptInvitation(args: {
+    organizationId: string;
+    invitationId: string;
+    userId: string;
+    actorUserId: string;
+    ipAddress?: string | null;
+  }): Promise<boolean>;
   appendAudit(entry: AuditEntryInput): Promise<void>;
   listAuditLogs(
     organizationId: string,
@@ -129,6 +207,8 @@ function toOrganizationView(row: typeof organizations.$inferSelect): Organizatio
     name: row.name,
     slug: row.slug,
     status: row.status,
+    suspendedAt: row.suspendedAt ?? null,
+    suspensionReason: row.suspensionReason ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -262,7 +342,7 @@ export function createDrizzleIdentityStore(db: FixFlowDb): IdentityStore {
           WITH org AS (
             INSERT INTO organizations (id, name, slug, status, created_at, updated_at)
             VALUES (${args.organizationId}, ${args.name}, ${args.slug}, 'active', now(), now())
-            RETURNING id, name, slug, status, created_at, updated_at
+            RETURNING id, name, slug, status, suspended_at, suspension_reason, created_at, updated_at
           ),
           membership AS (
             INSERT INTO organization_memberships
@@ -287,7 +367,9 @@ export function createDrizzleIdentityStore(db: FixFlowDb): IdentityStore {
           )
           SELECT
             org.id AS org_id, org.name AS org_name, org.slug AS org_slug,
-            org.status AS org_status, org.created_at AS org_created_at, org.updated_at AS org_updated_at,
+            org.status AS org_status, org.suspended_at AS org_suspended_at,
+            org.suspension_reason AS org_suspension_reason,
+            org.created_at AS org_created_at, org.updated_at AS org_updated_at,
             membership.id AS membership_id, membership.organization_id AS membership_organization_id,
             membership.user_id AS membership_user_id, membership.role AS membership_role,
             membership.status AS membership_status, membership.joined_at AS membership_joined_at,
@@ -302,6 +384,8 @@ export function createDrizzleIdentityStore(db: FixFlowDb): IdentityStore {
         name: String(first.org_name),
         slug: String(first.org_slug),
         status: String(first.org_status),
+        suspendedAt: first.org_suspended_at ? new Date(String(first.org_suspended_at)) : null,
+        suspensionReason: first.org_suspension_reason ? String(first.org_suspension_reason) : null,
         createdAt: new Date(String(first.org_created_at)),
         updatedAt: new Date(String(first.org_updated_at)),
       };
@@ -513,5 +597,263 @@ export function createDrizzleIdentityStore(db: FixFlowDb): IdentityStore {
         })),
       };
     },
+
+    // ---- Phase 9: platform organization listing ---------------------------------
+    async listOrganizations() {
+      const rows = await db.select().from(organizations).orderBy(organizations.name);
+      return rows.map(toOrganizationView);
+    },
+
+    // ---- Phase 9: organization settings -----------------------------------------
+    async getOrganizationSettings(organizationId) {
+      const [row] = await db
+        .select()
+        .from(organizationSettings)
+        .where(eq(organizationSettings.organizationId, organizationId))
+        .limit(1);
+      if (!row) return null;
+      return {
+        id: row.id,
+        organizationId: row.organizationId,
+        timezone: row.timezone,
+        currency: row.currency,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      };
+    },
+
+    async updateOrganizationSettings(args) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          WITH updated AS (
+            UPDATE organization_settings
+            SET
+              timezone = COALESCE(${args.timezone}, timezone),
+              currency = COALESCE(${args.currency}, currency),
+              updated_at = now()
+            WHERE organization_id = ${args.organizationId}
+            RETURNING id
+          ),
+          audit AS (
+            INSERT INTO audit_logs
+              (id, organization_id, actor_user_id, actor_membership_id, action, entity_type, entity_id, metadata, ip_address, created_at)
+            SELECT gen_random_uuid(), ${args.organizationId}, ${args.actorUserId},
+                   ${args.actorMembershipId}, 'organization.settings_updated',
+                   'organization_settings', updated.id::text,
+                   ${JSON.stringify({
+                     timezone: args.timezone,
+                     currency: args.currency,
+                   })}::jsonb, ${args.ipAddress ?? null}, now()
+            FROM updated
+            RETURNING id
+          )
+          SELECT id FROM updated
+        `),
+      );
+      return rows.length > 0;
+    },
+
+    async suspendOrganization(args) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          WITH updated AS (
+            UPDATE organizations
+            SET
+              status = 'suspended',
+              suspended_at = now(),
+              suspended_by_membership_id = ${args.actorMembershipId ?? null},
+              suspension_reason = ${args.reason ?? null},
+              updated_at = now()
+            WHERE id = ${args.organizationId}
+              AND status <> 'suspended'
+            RETURNING id
+          ),
+          audit AS (
+            INSERT INTO audit_logs
+              (id, organization_id, actor_user_id, actor_membership_id, action, entity_type, entity_id, metadata, ip_address, created_at)
+            SELECT gen_random_uuid(), ${args.organizationId}, ${args.actorUserId},
+                   ${args.actorMembershipId}, 'organization.suspended',
+                   'organization', updated.id::text,
+                   ${JSON.stringify({ reason: args.reason })}::jsonb, ${args.ipAddress ?? null}, now()
+            FROM updated
+            RETURNING id
+          )
+          SELECT id FROM updated
+        `),
+      );
+      return rows.length > 0;
+    },
+
+    async reactivateOrganization(args) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          WITH updated AS (
+            UPDATE organizations
+            SET
+              status = 'active',
+              suspended_at = null,
+              suspended_by_membership_id = null,
+              suspension_reason = null,
+              updated_at = now()
+            WHERE id = ${args.organizationId}
+              AND status <> 'active'
+            RETURNING id
+          ),
+          audit AS (
+            INSERT INTO audit_logs
+              (id, organization_id, actor_user_id, actor_membership_id, action, entity_type, entity_id, metadata, ip_address, created_at)
+            SELECT gen_random_uuid(), ${args.organizationId}, ${args.actorUserId},
+                   ${args.actorMembershipId}, 'organization.reactivated',
+                   'organization', updated.id::text,
+                   '{}'::jsonb, ${args.ipAddress ?? null}, now()
+            FROM updated
+            RETURNING id
+          )
+          SELECT id FROM updated
+        `),
+      );
+      return rows.length > 0;
+    },
+
+    // ---- Phase 9: invitations ---------------------------------------------------
+    async listInvitations(organizationId) {
+      const rows = await db
+        .select()
+        .from(organizationInvitations)
+        .where(eq(organizationInvitations.organizationId, organizationId))
+        .orderBy(desc(organizationInvitations.createdAt));
+      return rows.map(toOrganizationInvitationView);
+    },
+
+    async createInvitation(args) {
+      const token = crypto.randomUUID();
+      const tokenHash = createHash('sha256').update(token).digest('hex');
+      const [row] = await db
+        .insert(organizationInvitations)
+        .values({
+          id: crypto.randomUUID(),
+          organizationId: args.organizationId,
+          email: args.email,
+          tokenHash,
+          role: args.role,
+          status: 'pending',
+          expiresAt: args.expiresAt,
+          createdByMembershipId: args.createdByMembershipId,
+        })
+        .returning();
+      if (!row) throw new Error('invitation_create_failed');
+      // Resolve the actor userId from the membership for the audit log FK.
+      const [membership] = await db
+        .select({ userId: organizationMemberships.userId })
+        .from(organizationMemberships)
+        .where(eq(organizationMemberships.id, args.createdByMembershipId));
+      await db.insert(auditLogs).values({
+        organizationId: args.organizationId,
+        actorUserId: membership?.userId ?? null,
+        actorMembershipId: args.createdByMembershipId,
+        action: 'organization.invitation_created',
+        entityType: 'organization_invitation',
+        entityId: row.id,
+        metadata: { email: args.email, role: args.role },
+        ipAddress: args.ipAddress ?? null,
+      });
+      return toOrganizationInvitationView(row);
+    },
+
+    async revokeInvitation(args) {
+      const [row] = await db
+        .update(organizationInvitations)
+        .set({ status: 'revoked' })
+        .where(
+          and(
+            eq(organizationInvitations.id, args.invitationId),
+            eq(organizationInvitations.organizationId, args.organizationId),
+            eq(organizationInvitations.status, 'pending'),
+          ),
+        )
+        .returning();
+      if (!row) return false;
+      await db.insert(auditLogs).values({
+        organizationId: args.organizationId,
+        actorUserId: args.actorUserId,
+        actorMembershipId: args.actorMembershipId,
+        action: 'organization.invitation_revoked',
+        entityType: 'organization_invitation',
+        entityId: args.invitationId,
+        metadata: {},
+        ipAddress: args.ipAddress ?? null,
+      });
+      return true;
+    },
+
+    async getInvitationByToken(tokenHash) {
+      const [row] = await db
+        .select()
+        .from(organizationInvitations)
+        .where(eq(organizationInvitations.tokenHash, tokenHash))
+        .limit(1);
+      if (!row) return null;
+      return toOrganizationInvitationView(row);
+    },
+
+    async acceptInvitation(args) {
+      const [row] = await db
+        .select()
+        .from(organizationInvitations)
+        .where(
+          and(
+            eq(organizationInvitations.id, args.invitationId),
+            eq(organizationInvitations.organizationId, args.organizationId),
+            eq(organizationInvitations.status, 'pending'),
+          ),
+        )
+        .limit(1);
+      if (!row) return false;
+      if (row.expiresAt < new Date()) return false;
+
+      // Mark invitation as used
+      await db
+        .update(organizationInvitations)
+        .set({ status: 'used', usedAt: new Date() })
+        .where(eq(organizationInvitations.id, args.invitationId));
+
+      // Create membership for the accepting user
+      await db.insert(organizationMemberships).values({
+        id: crypto.randomUUID(),
+        organizationId: args.organizationId,
+        userId: args.userId,
+        role: row.role as OrganizationRole,
+        status: 'active',
+        joinedAt: new Date(),
+      });
+
+      await db.insert(auditLogs).values({
+        organizationId: args.organizationId,
+        actorUserId: args.userId,
+        actorMembershipId: null,
+        action: 'organization.invitation_accepted',
+        entityType: 'organization_invitation',
+        entityId: args.invitationId,
+        metadata: { email: row.email, role: row.role },
+        ipAddress: args.ipAddress ?? null,
+      });
+      return true;
+    },
+  };
+}
+
+function toOrganizationInvitationView(
+  row: typeof organizationInvitations.$inferSelect,
+): OrganizationInvitationView {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    email: row.email,
+    role: row.role,
+    status: row.status,
+    expiresAt: row.expiresAt,
+    createdByMembershipId: row.createdByMembershipId,
+    createdAt: row.createdAt,
+    usedAt: row.usedAt,
   };
 }

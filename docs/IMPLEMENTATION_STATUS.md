@@ -1,6 +1,6 @@
 # Implementation Status
 
-**Phase:** 7 — Smart Automation, SLA Monitoring, Escalation Workflows, Technician Recommendations, In-App Notifications (`automation_rules`, `notifications` tables; SLA columns on `maintenance_requests`/`work_orders`; `automation.rules.manage`, `automation.rules.test`, `notifications.view`, `sla_policies.manage` permissions)
+**Phase:** 9 — Platform Administration & Organizational Governance (`organization_invitations` table, `currency` on `organization_settings`, suspension fields on `organizations`; `platform.organizations.manage`, `platform.config.manage`, `platform.analytics.view`, `platform.audit.view` permissions; `user.platformRole` `super_admin`)
 **Status:** Implemented locally (Phase 4 preserved: `d02a7e2`…`bfd7bb9`; Phase 3 preserved: `3134c45`, `21160ac`,
 `88de909`; Phase 2 `8db1732`, Phase 2 frontend `09aa444`, Phase 2.1
 `91f9d4b`…`4f92e29` preserved; Phase 5 `9aafcc8`, `5edc9d8`, `6b3cbfb`, `36de60f` preserved; Phase 6 preserved).
@@ -489,6 +489,98 @@ Migration `0008` awaits live application from a DNS-capable environment;
 Phase 8.1 is **not** claimed fully verified for deployed guarantees until
 live migration and E2E evidence are obtained.
 
+## Phase 9 (platform administration & organizational governance)
+
+Design contract: `docs/PLATFORM_ADMINISTRATION.md` (new). New permission keys:
+`platform.organizations.manage`, `platform.config.manage`,
+`platform.analytics.view`, `platform.audit.view` (already seeded in
+`packages/shared/src/permissions.ts`); `user.platformRole` (`user` |
+`super_admin`) exists from Phase 2.
+
+- [x] DB: migration `0009_platform_administration.sql` adds
+      `organization_invitations` table, `currency` column on
+      `organization_settings`, and suspension fields
+      (`suspended_at`, `suspended_by_membership_id`, `suspension_reason`)
+      on `organizations`; `organizationInvitations` schema/table export;
+      generated and PGlite-tested only (not applied live — sandbox DNS)
+- [x] Shared: settings, invitation, platform-org, platform-overview Zod
+      schemas + types in `packages/shared/src/schemas/identity.ts`; new
+      view types (`OrganizationWithSuspension`, `OrganizationOverview`,
+      `OrganizationSettingsView`, `OrganizationInvitationView`) and types
+- [x] Identity Store (`createDrizzleIdentityStore` + memory store): 10 new
+      interface methods + implementations — `listOrganizations`,
+      `getOrganizationById`, `getOrganizationSettings`,
+      `updateOrganizationSettings`, `suspendOrganization`,
+      `reactivateOrganization`, `createInvitation`,
+      `listInvitations`, `revokeInvitation`, `acceptInvitation`; fixed
+      `createInvitation` audit-log bug (membership ID was used as
+      `actorUserId`; now resolves the user ID from the membership before
+      writing the audit row) — same fix in Drizzle and memory stores
+- [x] API: `apps/api/src/routes/platform.ts` — `GET /platform/overview`,
+      `GET /platform/organizations`, `GET/PATCH
+      /platform/organizations/:id`, `POST
+      /platform/organizations/:id/suspend`,
+      `POST /platform/organizations/:id/reactivate`, `GET
+      /platform/audit-logs` — all behind `requireSuperAdmin()`;
+      mounted at `/api/v1/platform` in `apps/api/src/index.ts`;
+      identity routes `GET/PATCH /organization/settings`,
+      `GET/POST /organization/invitations`,
+      `POST /organization/invitations/:id/revoke` under tenant context in
+      `apps/api/src/routes/identity.ts`
+- [x] Frontend: 8 new routes — `/super-admin` (platform overview dashboard
+      with org count, suspension stats, recent audit activity),
+      `/super-admin/organizations` (org table with status/suspension,
+      suspend/reactivate actions), `/super-admin/audit-logs` (platform
+      audit log table), `/settings/organization` (org settings:
+      timezone/currency), `/settings/members` (membership table with
+      role/status, deactivate/reactivate), `/settings/roles` (role
+      templates matrix), `/settings/invitations` (create/list/revoke
+      invitations), `/settings/audit-logs` (org-scoped audit log table);
+      route constants + `superAdminOrganizationPath` helper in
+      `lib/routes.ts`; Platform + Organization Settings nav sections in
+      `lib/navigation.ts`; all 8 route entries in `App.tsx`
+- [x] Web API client: `getPlatformOverview`, `listPlatformOrganizations`,
+      `getPlatformOrganization`, `updatePlatformOrganization`,
+      `suspendPlatformOrganization`, `reactivatePlatformOrganization`,
+      `listPlatformAuditLogs`, `getOrganizationSettings`,
+      `updateOrganizationSettings`, `listInvitations`, `createInvitation`,
+      `revokeInvitation` in `apps/web/src/lib/api.ts`
+- [x] Tests: `test/platform-admin.test.ts` — 5 PGlite tests (migration
+      0009 columns, settings get/update with defaults, suspend/reactivate
+      cycle, invitations create/list/revoke, listOrganizations); API total
+      196 passing (191 + 5 new); web 53 passing
+- [x] Quality gates: `tsc --noEmit` 0 errors on api + web; prettier all
+      files pass; eslint all changed files pass; 196 API + 53 web tests
+      pass; web `vite build` OK; API `wrangler deploy --dry-run` OK;
+      `npm audit` unchanged (4 pre-existing moderate dev-only entries)
+- [~] Live migration application: `0009` awaits live application from a
+  DNS-capable environment; PGlite proves embedded-PostgreSQL behavior
+- [~] Playwright E2E for Phase 9 pages not yet executed (sandbox cannot
+  reach Neon-backed smoke Worker); covered locally by PGlite store +
+  route security tests
+
+**Phase 9 completion statement:** Platform administration &
+organizational governance is implemented and tested locally (migration
+0009 with invitations table + currency + suspension fields, shared Zod
+schemas + types, Identity Store with settings/suspend/invitations CRUD,
+super-admin-guarded platform routes at `/api/v1/platform` + settings +
+invitations routes under tenant context, 8 frontend routes covering
+super-admin dashboard/orgs/audit-logs and organization
+settings/members/roles/invitations/audit-logs, all web API client
+functions, `createInvitation` audit-log actor-user-id bug fixed in both
+stores). All typechecks, tests (196 API + 53 web), prettier, lint, and
+builds pass; `npm audit` unchanged. Migration `0009` awaits live
+application from a DNS-capable environment; Playwright E2E not yet
+executed.
+
+### Phase 9 corrected item
+
+Line 502 ("Invitations deferred — `invited` membership status is
+reserved/unused until Phase 7 email exists") is superseded: Phase 9 now
+implements the full invitation lifecycle (create/list/revoke/accept)
+with in-app acceptance (no email dependency). Membership `invited`
+status remains available for use.
+
 ## Known limitations & unresolved questions
 
 1. **Email delivery unconfigured** — reset/verification mail uses a dev-only
@@ -499,7 +591,8 @@ live migration and E2E evidence are obtained.
    atomic counter+insert+audit and version-guarded writes. Revisit when a
    future phase needs multi-row operations beyond one statement.
 3. **Invitations deferred** — `invited` membership status is reserved/unused
-   until Phase 7 email exists (ADR-0016).
+   until Phase 7 email exists (ADR-0016); Phase 9 implements the full
+   invitation lifecycle (create/list/revoke/accept) independent of email.
 4. **Free-tier figures are a 2026-12-16 snapshot** — re-verify at deploy.
 5. **License TBD** by owner.
 
@@ -514,3 +607,22 @@ live migration and E2E evidence are obtained.
 **Phase 6 completion statement:** Location, asset, and preventive maintenance modules are implemented and tested locally (Drizzle schema + PGlite-tested migration 0004, API stores + memory stores, frontend pages + jsdom tests, shared Zod contracts), with migration `0001` applied to live Neon and atomicity/isolation proven on a disposable real-Neon branch; the only outstanding evidence is the live storage round-trip, `db:ping` from a DNS-capable host, and Workers CPU behavior on a real deploy — all explicitly blocked/recorded above. Phase 6 is **not** claimed fully verified for deployed guarantees.
 
 **Phase 7 completion statement:** Smart automation, SLA monitoring, escalation workflows, technician recommendations, and in-app notifications are implemented and tested locally (Drizzle migrations 0006 + 0007 + API stores/memory stores/engine/hardened SLA sweep + Cloudflare Worker scheduled handler + web UI pages + dashboard SLA/notification metrics + shared Zod schemas/lifecycle), with all typechecks, tests (301 passing), prettier, lint (ESLint exit 0 after cleanup of 30 unused-variable/unused-import errors), and builds passing; migration `0006`/`0007` and pending migrations `0002`–`0004` await live application from a DNS-capable environment; Playwright E2E not yet executed (sandbox cannot reach Neon-backed smoke Worker; viewport spec has a pre-existing `/persisted membership records/i` assertion that predates Phase 7 and is unrelated to Phase 7 pages). Phase 7 is **not** claimed fully verified for deployed guarantees until live migration and E2E evidence are obtained.
+
+**Phase 8 completion statement:** Reports & analytics are implemented and tested locally (Drizzle schema + PGlite-tested migration 0008, analytics API routes with all server-side aggregates + CSV export, frontend /reports page with charts/filters/export, shared Zod contracts, new cost permissions, routing + nav registration), with all typechecks, tests (191 API + 53 web passing), prettier, lint, and builds passing; migrations `0002`→`0008` await live application from a DNS-capable environment; Playwright E2E not yet executed. Phase 8 is **not** claimed fully verified for deployed guarantees until live migration and E2E evidence are obtained.
+
+**Phase 8.1 completion statement:** Work-order cost recording is implemented and tested locally (shared Zod schemas + types, work-order cost routes with tenant isolation and append-only versioning, frontend cost entries card + form with currency display and local validation, API client functions, export download org-ownership hardening, deterministic 403 for permission checks before DB access, 6 PGlite cost calculation tests). All typechecks, tests, prettier, lint, and builds pass; `npm audit` unchanged. Migration `0008` awaits live application from a DNS-capable environment; Phase 8.1 is **not** claimed fully verified for deployed guarantees until live migration and E2E evidence are obtained.
+
+**Phase 9 completion statement:** Platform administration &
+organizational governance is implemented and tested locally (migration
+0009 with invitations table + currency + suspension fields, shared Zod
+schemas + types, Identity Store with settings/suspend/invitations CRUD,
+super-admin-guarded platform routes at `/api/v1/platform` + settings +
+invitations routes under tenant context, 8 frontend routes covering
+super-admin dashboard/orgs/audit-logs and organization
+settings/members/roles/invitations/audit-logs, all web API client
+functions, `createInvitation` audit-log actor-user-id bug fixed in both
+stores). All typechecks, tests (196 API + 53 web), prettier, lint, and
+builds pass; `npm audit` unchanged. Migration `0009` awaits live
+application from a DNS-capable environment; Playwright E2E not yet
+executed. Phase 9 is **not** claimed fully verified for deployed
+guarantees until live migration and E2E evidence are obtained.

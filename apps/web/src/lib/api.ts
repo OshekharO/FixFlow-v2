@@ -3,6 +3,12 @@ import {
   automationRuleResponseSchema,
   costReportResponseSchema,
   exportResponseSchema,
+  organizationInvitationRequestSchema,
+  organizationInvitationResponseSchema,
+  organizationSettingsResponseSchema,
+  organizationSettingsUpdateSchema,
+  platformOrganizationResponseSchema,
+  platformOverviewResponseSchema,
   workOrderCostEntryResponseSchema,
   overviewMetricsResponseSchema,
   requestsReportResponseSchema,
@@ -26,6 +32,8 @@ import {
   type HealthResponse,
   type NotificationListResponse,
   type OverviewMetricsResponse,
+  type PlatformOrganizationResponse,
+  type PlatformOverviewResponse,
   type ReadyResponse,
   type RequestsReportResponse,
   type SlaReportResponse,
@@ -426,4 +434,196 @@ export async function createWorkOrderCostEntry(
     method: 'POST',
     body,
   });
+}
+
+/* ---------------- Platform administration (Super Admin) ---------------- */
+
+export async function getPlatformOverview(): Promise<PlatformOverviewResponse> {
+  return fetchData('/api/v1/platform/overview', platformOverviewResponseSchema);
+}
+
+export async function getPlatformOrganizations(): Promise<{
+  organizations: PlatformOrganizationResponse[];
+}> {
+  return fetchData(
+    '/api/v1/platform/organizations',
+    z.object({
+      organizations: z.array(platformOrganizationResponseSchema),
+    }),
+  );
+}
+
+export async function getPlatformOrganization(
+  organizationId: string,
+): Promise<PlatformOrganizationResponse> {
+  return fetchData(
+    `/api/v1/platform/organizations/${organizationId}`,
+    platformOrganizationResponseSchema,
+  );
+}
+
+export async function updatePlatformOrganization(
+  organizationId: string,
+  name: string,
+): Promise<{ organization: PlatformOrganizationResponse }> {
+  return mutateData(
+    `/api/v1/platform/organizations/${organizationId}`,
+    z.object({ organization: platformOrganizationResponseSchema }),
+    { method: 'PATCH', body: { name } },
+  );
+}
+
+export async function suspendPlatformOrganization(
+  organizationId: string,
+  reason?: string | null,
+): Promise<{ organization: { id: string; status: 'suspended' } }> {
+  return mutateData(
+    `/api/v1/platform/organizations/${organizationId}/suspend`,
+    z.object({
+      organization: z.object({ id: z.string(), status: z.enum(['suspended']) }),
+    }),
+    { method: 'POST', body: { reason: reason ?? undefined } },
+  );
+}
+
+export async function reactivatePlatformOrganization(
+  organizationId: string,
+): Promise<{ organization: { id: string; status: 'active' } }> {
+  return mutateData(
+    `/api/v1/platform/organizations/${organizationId}/reactivate`,
+    z.object({
+      organization: z.object({ id: z.string(), status: z.enum(['active']) }),
+    }),
+    { method: 'POST' },
+  );
+}
+
+export interface PlatformAuditLog {
+  id: string;
+  organizationId: string | null;
+  actorUserId: string | null;
+  action: string;
+  entityType: string | null;
+  entityId: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export async function getPlatformAuditLogs(
+  page = 1,
+  pageSize = 50,
+): Promise<{
+  data: PlatformAuditLog[];
+  meta: {
+    pagination: { page: number; pageSize: number; totalItems: number; totalPages: number };
+  };
+}> {
+  const search = new URLSearchParams();
+  search.set('page', String(page));
+  search.set('pageSize', String(pageSize));
+  return fetchData(
+    `/api/v1/platform/audit-logs?${search.toString()}`,
+    z.object({
+      data: z.array(
+        z.object({
+          id: z.string(),
+          organizationId: z.string().nullable(),
+          actorUserId: z.string().nullable(),
+          action: z.string(),
+          entityType: z.string().nullable(),
+          entityId: z.string().nullable(),
+          metadata: z.record(z.string(), z.unknown()),
+          createdAt: z.string(),
+        }),
+      ),
+      meta: z.object({
+        pagination: z.object({
+          page: z.number(),
+          pageSize: z.number(),
+          totalItems: z.number(),
+          totalPages: z.number(),
+        }),
+      }),
+    }),
+  );
+}
+
+/* ---------------- Organization settings ---------------- */
+
+export interface OrganizationSettings {
+  id: string;
+  organizationId: string;
+  timezone: string;
+  currency: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function getOrganizationSettings(
+  organizationId: string,
+): Promise<{ settings: OrganizationSettings }> {
+  return fetchData(
+    `/api/v1/organization/settings`,
+    z.object({ settings: organizationSettingsResponseSchema }),
+    { organizationId },
+  );
+}
+
+export async function updateOrganizationSettings(
+  organizationId: string,
+  body: { timezone?: string; currency?: string },
+): Promise<{ settings: OrganizationSettings }> {
+  return mutateData(
+    `/api/v1/organization/settings`,
+    z.object({ settings: organizationSettingsResponseSchema }),
+    { method: 'PATCH', body, organizationId },
+  );
+}
+
+/* ---------------- Invitations ---------------- */
+
+export interface OrganizationInvitation {
+  id: string;
+  organizationId: string;
+  email: string;
+  role: string;
+  status: string;
+  expiresAt: string;
+  createdByMembershipId: string;
+  createdAt: string;
+  usedAt: string | null;
+}
+
+export async function getInvitations(organizationId: string): Promise<{
+  invitations: OrganizationInvitation[];
+}> {
+  return fetchData(
+    `/api/v1/organization/invitations`,
+    z.object({
+      invitations: z.array(organizationInvitationResponseSchema),
+    }),
+    { organizationId },
+  );
+}
+
+export async function createInvitation(
+  organizationId: string,
+  body: { email: string; role: string },
+): Promise<{ invitation: OrganizationInvitation }> {
+  return mutateData(
+    `/api/v1/organization/invitations`,
+    z.object({ invitation: organizationInvitationResponseSchema }),
+    { method: 'POST', body, organizationId },
+  );
+}
+
+export async function revokeInvitation(
+  organizationId: string,
+  invitationId: string,
+): Promise<{ ok: boolean }> {
+  return mutateData(
+    `/api/v1/organization/invitations/${invitationId}/revoke`,
+    z.object({ ok: z.boolean() }),
+    { method: 'POST', organizationId },
+  );
 }
