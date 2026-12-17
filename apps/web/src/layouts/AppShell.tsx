@@ -317,7 +317,7 @@ export function AppShell() {
           </div>
         </div>
         {menuOpen ? (
-          <div className="border-t border-border px-4 py-3 md:hidden">
+          <div className="max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-t border-border px-4 py-3 md:hidden">
             <WorkspaceIdentity />
             <NavList
               onNavigate={() => {
