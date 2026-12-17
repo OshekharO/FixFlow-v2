@@ -5,6 +5,7 @@ export * from './schemas/health.js';
 export * from './schemas/storage.js';
 export * from './schemas/identity.js';
 export * from './schemas/dashboard.js';
+export * from './schemas/analytics.js';
 export * from './schemas/requests.js';
 export * from './schemas/work-orders.js';
 export * from './schemas/locations.js';

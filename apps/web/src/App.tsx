@@ -1,6 +1,4 @@
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
-import { BarChart3 } from 'lucide-react';
-import { PERMISSIONS } from '@fixflow/shared';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { GuestRoute, ProtectedRoute } from '@/components/ProtectedRoute';
 import { AppShell } from '@/layouts/AppShell';
@@ -20,7 +18,7 @@ import NotFoundPage from '@/routes/NotFoundPage';
 import AutomationRulesPage from '@/routes/automation/AutomationRulesPage';
 import NotificationsPage from '@/routes/notifications/NotificationsPage';
 import OrganizationPage from '@/routes/OrganizationPage';
-import { ComingSoonPage } from '@/routes/ComingSoonPage';
+import ReportsPage from '@/routes/reports/ReportsPage';
 import ForgotPasswordPage from '@/routes/auth/ForgotPasswordPage';
 import LoginPage from '@/routes/auth/LoginPage';
 import RegisterPage from '@/routes/auth/RegisterPage';
@@ -71,15 +69,7 @@ const router = createBrowserRouter([
           },
           {
             path: ROUTES.reports,
-            element: (
-              <ComingSoonPage
-                title="Reports & Analytics"
-                description="Operational reporting and analytics over real maintenance history."
-                phase="Phase 8"
-                icon={BarChart3}
-                permission={PERMISSIONS.analyticsView}
-              />
-            ),
+            element: <ReportsPage />,
           },
         ],
       },

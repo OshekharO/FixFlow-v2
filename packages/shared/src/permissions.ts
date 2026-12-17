@@ -63,6 +63,9 @@ export const PERMISSIONS = {
   notificationsView: 'notifications.view',
   analyticsView: 'analytics.view',
   analyticsExport: 'analytics.export',
+  // Maintenance cost recording & reporting (Phase 8)
+  maintenanceCostsView: 'maintenance_costs.view',
+  maintenanceCostsManage: 'maintenance_costs.manage',
   // Preventive maintenance
   schedulesManage: 'schedules.manage',
 } as const;
@@ -134,6 +137,8 @@ export const ROLE_PERMISSIONS: Record<OrganizationRole, readonly PermissionKey[]
     PERMISSIONS.notificationsView,
     PERMISSIONS.analyticsView,
     PERMISSIONS.analyticsExport,
+    PERMISSIONS.maintenanceCostsView,
+    PERMISSIONS.maintenanceCostsManage,
     PERMISSIONS.schedulesManage,
   ],
   facility_manager: [
@@ -170,6 +175,7 @@ export const ROLE_PERMISSIONS: Record<OrganizationRole, readonly PermissionKey[]
     PERMISSIONS.notificationsView,
     PERMISSIONS.analyticsView,
     PERMISSIONS.analyticsExport,
+    PERMISSIONS.maintenanceCostsView,
     PERMISSIONS.schedulesManage,
   ],
   technician: [
@@ -228,6 +234,7 @@ export const SUPER_ADMIN_ORG_PERMISSIONS: readonly PermissionKey[] = [
   PERMISSIONS.workOrdersView,
   PERMISSIONS.techniciansView,
   PERMISSIONS.notificationsView,
+  PERMISSIONS.analyticsView,
 ];
 
 /** True when every permission of `targetRole` is within `actorPermissions`. */

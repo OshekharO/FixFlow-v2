@@ -372,7 +372,64 @@ Design contract: `docs/AUTOMATION_ENGINE.md`; decision: ADR-0019 in `docs/DECISI
 Custom roles/multi-role memberships (Phase 3 follow-on per ADR-0016,
 unscheduled), email provider + invitations (Phase 7 follow-on, requires
 live email provider; Phase 7 automation/notifications use in-app only,
-no email), analytics (Phase 8), RLS (deferred, ADR-0015), MFA (Phase 9).
+no email), RLS (deferred, ADR-0015), MFA (Phase 9).
+
+## Phase 8 (reports & analytics)
+
+Design contract: `docs/ANALYTICS.md`.
+
+- [x] DB: migration `0008_work_order_cost_entries.sql` adds
+      `work_order_cost_entries` (append-only, `amount_cents` CHECK >= 0,
+      indexes on org + work order), schema `costs.ts` with
+      `cost_category_enum`; generated and PGlite-tested only (not applied
+      live — sandbox DNS)
+- [x] Shared: analytics Zod schemas (`overviewSchema`, `analyticsQuerySchema`,
+      `analyticsFiltersSchema`, `timeseriesPointSchema`, `trendPointSchema`,
+      `categoryBreakdownSchema`, `costsReportSchema`, `exportRequestSchema`,
+      `exportResponseSchema`); Zod v4 `.merge()` incompatibility on
+      refinement schemas fixed by using `.safeExtend(...shape)`;
+      `timeseriesPointSchema` requires integer non-negative values
+- [x] Permissions: `maintenance_costs.view` / `maintenance_costs.manage`
+      seeded to org_admin + facility_manager
+- [x] API: 7 GET endpoints + export POST/download GET in
+      `apps/api/src/routes/analytics.ts`, all server-side aggregates,
+      tenant-scoped, permission-gated, CSV escaping with formula-injection
+      protection; mounted in `apps/api/src/index.ts`
+- [x] Frontend: `/reports` page with filters, overview cards, timeseries
+      line charts, distribution donuts, SLA compliance, costs section
+      (permission-gated), assets/PM section, technician performance, export
+      buttons; hooks called unconditionally before conditional returns
+      (React Rules of Hooks); `isTenantLoading` state; access-denied state
+      without `maintenance_costs.view`
+- [x] Web API client: `getOverview`, `getRequestsReport`,
+      `getWorkOrdersReport`, `getSlaReport`, `getCostsReport`,
+      `getAssetsReport`, `getTechnicianPerformance`, `createExport` in
+      `apps/web/src/lib/api.ts`
+- [x] Routing: `ReportsPage` replaces `ComingSoonPage` for `/reports`
+      in `apps/web/src/App.tsx`
+- [x] Tests: API `analytics.test.ts` (8 tests, 8 pass);
+      web `ReportsPage.test.tsx` (9 tests, 9 pass); all 185 API + 53 web
+      tests pass
+- [x] Quality gates: `tsc --noEmit` 0 errors on api + web; prettier
+      all files pass; eslint all changed files pass; web `vite build` OK;
+      API `wrangler deploy --dry-run` OK
+- [~] Live migration application: `0002`→`0008` pending from a
+  DNS-capable environment; PGlite proves embedded-PostgreSQL behavior
+- [~] Playwright E2E for `/reports` not yet executed (sandbox cannot
+  reach Neon-backed smoke Worker); covered locally by PGlite store +
+  route security tests
+
+**Phase 8 completion statement:** Reports & analytics are implemented
+and tested locally (Drizzle schema + PGlite-tested migration 0008,
+analytics API routes with all server-side aggregates + CSV export,
+frontend /reports page with charts/filters/export, shared Zod
+contracts, new cost permissions, routing + nav registration), with all
+typechecks, tests (185 API + 53 web passing), prettier, lint, and
+builds passing; migrations `0002`→`0008` await live application from a
+DNS-capable environment; Playwright E2E not yet executed (sandbox cannot
+reach Neon-backed smoke Worker). Phase 8 is **not** claimed fully
+verified for deployed guarantees until live migration and E2E evidence
+are obtained.
 No fake operational data ships anywhere; future modules render deliberate
 ComingSoon pages gated by their module permission.
 

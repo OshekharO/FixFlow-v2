@@ -1,16 +1,34 @@
 import {
   automationRuleListResponseSchema,
   automationRuleResponseSchema,
+  costReportResponseSchema,
+  exportResponseSchema,
+  overviewMetricsResponseSchema,
+  requestsReportResponseSchema,
+  slaReportResponseSchema,
+  technicianPerformanceSchema,
+  workOrdersReportResponseSchema,
+  assetReportResponseSchema,
   currentUserResponseSchema,
   healthResponseSchema,
   notificationListResponseSchema,
   readyResponseSchema,
   testAutomationRuleResponseSchema,
+  type AnalyticsQuery,
+  type AssetReportResponse,
   type AutomationRuleResponse,
+  type CostReportResponse,
   type CurrentUserResponse,
+  type ExportRequest,
+  type ExportResponse,
   type HealthResponse,
   type NotificationListResponse,
+  type OverviewMetricsResponse,
   type ReadyResponse,
+  type RequestsReportResponse,
+  type SlaReportResponse,
+  type TechnicianPerformance,
+  type WorkOrdersReportResponse,
 } from '@fixflow/shared';
 import { z } from 'zod';
 
@@ -259,4 +277,129 @@ export async function markAllNotificationsRead(organizationId: string): Promise<
     z.object({ count: z.number().int().nonnegative() }),
     { method: 'POST', organizationId },
   );
+}
+
+/* ---------------- Analytics & Reports ---------------- */
+
+export async function getOverview(
+  organizationId: string,
+  params: Partial<AnalyticsQuery> = {},
+): Promise<OverviewMetricsResponse> {
+  const search = new URLSearchParams();
+  if (params.startDate) search.set('startDate', params.startDate);
+  if (params.endDate) search.set('endDate', params.endDate);
+  if (params.category) search.set('category', params.category.join(','));
+  if (params.priority) search.set('priority', params.priority.join(','));
+  if (params.locationId) search.set('locationId', params.locationId);
+  if (params.assetId) search.set('assetId', params.assetId);
+  if (params.technicianId) search.set('technicianId', params.technicianId);
+  if (params.groupBy) search.set('groupBy', params.groupBy);
+  const path = `/api/v1/analytics/overview${search.toString() ? `?${search.toString()}` : ''}`;
+  return fetchData(path, overviewMetricsResponseSchema, { organizationId });
+}
+
+export async function getRequestsReport(
+  organizationId: string,
+  params: Partial<AnalyticsQuery> = {},
+): Promise<RequestsReportResponse> {
+  const search = new URLSearchParams();
+  if (params.startDate) search.set('startDate', params.startDate);
+  if (params.endDate) search.set('endDate', params.endDate);
+  if (params.category) search.set('category', params.category.join(','));
+  if (params.priority) search.set('priority', params.priority.join(','));
+  if (params.locationId) search.set('locationId', params.locationId);
+  if (params.assetId) search.set('assetId', params.assetId);
+  if (params.technicianId) search.set('technicianId', params.technicianId);
+  if (params.groupBy) search.set('groupBy', params.groupBy);
+  const path = `/api/v1/analytics/requests${search.toString() ? `?${search.toString()}` : ''}`;
+  return fetchData(path, requestsReportResponseSchema, { organizationId });
+}
+
+export async function getWorkOrdersReport(
+  organizationId: string,
+  params: Partial<AnalyticsQuery> = {},
+): Promise<WorkOrdersReportResponse> {
+  const search = new URLSearchParams();
+  if (params.startDate) search.set('startDate', params.startDate);
+  if (params.endDate) search.set('endDate', params.endDate);
+  if (params.category) search.set('category', params.category.join(','));
+  if (params.priority) search.set('priority', params.priority.join(','));
+  if (params.locationId) search.set('locationId', params.locationId);
+  if (params.assetId) search.set('assetId', params.assetId);
+  if (params.technicianId) search.set('technicianId', params.technicianId);
+  if (params.groupBy) search.set('groupBy', params.groupBy);
+  const path = `/api/v1/analytics/work-orders${search.toString() ? `?${search.toString()}` : ''}`;
+  return fetchData(path, workOrdersReportResponseSchema, { organizationId });
+}
+
+export async function getSlaReport(
+  organizationId: string,
+  params: Partial<AnalyticsQuery> = {},
+): Promise<SlaReportResponse> {
+  const search = new URLSearchParams();
+  if (params.startDate) search.set('startDate', params.startDate);
+  if (params.endDate) search.set('endDate', params.endDate);
+  if (params.category) search.set('category', params.category.join(','));
+  if (params.priority) search.set('priority', params.priority.join(','));
+  if (params.locationId) search.set('locationId', params.locationId);
+  if (params.assetId) search.set('assetId', params.assetId);
+  if (params.technicianId) search.set('technicianId', params.technicianId);
+  if (params.groupBy) search.set('groupBy', params.groupBy);
+  const path = `/api/v1/analytics/sla${search.toString() ? `?${search.toString()}` : ''}`;
+  return fetchData(path, slaReportResponseSchema, { organizationId });
+}
+
+export async function getCostsReport(
+  organizationId: string,
+  params: Partial<AnalyticsQuery> = {},
+): Promise<CostReportResponse> {
+  const search = new URLSearchParams();
+  if (params.startDate) search.set('startDate', params.startDate);
+  if (params.endDate) search.set('endDate', params.endDate);
+  if (params.category) search.set('category', params.category.join(','));
+  if (params.locationId) search.set('locationId', params.locationId);
+  if (params.assetId) search.set('assetId', params.assetId);
+  if (params.groupBy) search.set('groupBy', params.groupBy);
+  const path = `/api/v1/analytics/costs${search.toString() ? `?${search.toString()}` : ''}`;
+  return fetchData(path, costReportResponseSchema, { organizationId });
+}
+
+export async function getAssetsReport(
+  organizationId: string,
+  params: Partial<AnalyticsQuery> = {},
+): Promise<AssetReportResponse> {
+  const search = new URLSearchParams();
+  if (params.startDate) search.set('startDate', params.startDate);
+  if (params.endDate) search.set('endDate', params.endDate);
+  if (params.category) search.set('category', params.category.join(','));
+  if (params.priority) search.set('priority', params.priority.join(','));
+  if (params.locationId) search.set('locationId', params.locationId);
+  if (params.assetId) search.set('assetId', params.assetId);
+  if (params.groupBy) search.set('groupBy', params.groupBy);
+  const path = `/api/v1/analytics/assets${search.toString() ? `?${search.toString()}` : ''}`;
+  return fetchData(path, assetReportResponseSchema, { organizationId });
+}
+
+export async function getTechnicianPerformance(
+  organizationId: string,
+  technicianId: string,
+  params: Partial<AnalyticsQuery> = {},
+): Promise<TechnicianPerformance> {
+  const search = new URLSearchParams();
+  if (params.startDate) search.set('startDate', params.startDate);
+  if (params.endDate) search.set('endDate', params.endDate);
+  if (params.groupBy) search.set('groupBy', params.groupBy);
+  const path = `/api/v1/analytics/technicians/${technicianId}${search.toString() ? `?${search.toString()}` : ''}`;
+  return fetchData(path, technicianPerformanceSchema, { organizationId });
+}
+
+export async function createExport(
+  organizationId: string,
+  body: ExportRequest,
+): Promise<ExportResponse> {
+  return mutateData('/api/v1/analytics/reports/exports', exportResponseSchema, {
+    method: 'POST',
+    body,
+    organizationId,
+  });
 }

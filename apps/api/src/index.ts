@@ -21,6 +21,7 @@ import { assetsRoutes } from './routes/assets.js';
 import { preventiveMaintenanceRoutes } from './routes/preventive-maintenance.js';
 import { automationRulesRoutes } from './routes/automation-rules.js';
 import { notificationsRoutes } from './routes/notifications.js';
+import { analyticsRoutes } from './routes/analytics.js';
 import { createAuth, type AuthInstance } from './services/auth.js';
 import { DevMailer, type AuthMailer } from './services/mailer.js';
 import { createDrizzleIdentityStore, type IdentityStore } from './services/identity/store.js';
@@ -254,6 +255,7 @@ export function createApp(deps: AppDeps = {}) {
   app.route('/api/v1/preventive-maintenance', preventiveMaintenanceRoutes(resolved));
   app.route('/api/v1/automation/rules', automationRulesRoutes(resolved));
   app.route('/api/v1/notifications', notificationsRoutes(resolved));
+  app.route('/api/v1/analytics', analyticsRoutes(resolved));
   app.route('/api/v1/dev/storage', devStorageRoutes());
 
   app.notFound((c) => c.json(failureBody('not_found', 'Route not found', c.get('requestId')), 404));
