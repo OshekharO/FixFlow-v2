@@ -404,6 +404,7 @@ describe('MemoryNotificationsStore', () => {
         eventId: claimed!.eventId,
         organizationId: ORG_ID,
         outcome: 'delivered',
+        leaseToken: claimed!.leaseToken ?? null,
       });
       const delivered = store.outbox.get('evt-1')!;
       expect(delivered.status).toBe('delivered');

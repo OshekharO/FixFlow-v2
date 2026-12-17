@@ -5,6 +5,7 @@ import {
   backgroundJobs,
   notificationPreferences,
   notifications,
+  organizations,
   organizationMemberships,
   user,
 } from '@fixflow/db';
@@ -104,6 +105,8 @@ export interface NotificationsStore {
     organizationId: string;
     outcome: 'delivered' | 'failed';
     error?: string | null;
+    /** Current claim lease token; stale owners without a matching token are rejected. */
+    leaseToken?: string | null;
   }): Promise<{ result: 'updated' | 'not_found' }>;
   /** Enqueue a background job. */
   createBackgroundJob(args: {
@@ -144,6 +147,9 @@ export interface OutboxEvent {
   nextRetryAt: Date;
   lastError: string | null;
   deliveredAt: Date | null;
+  claimedAt: Date | null;
+  leaseToken: string | null;
+  leaseExpiresAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -210,6 +216,9 @@ function outboxEventFromRow(row: Record<string, unknown>): OutboxEvent {
     nextRetryAt: toDate(row.next_retry_at) ?? new Date(),
     lastError: nullableString(row.last_error),
     deliveredAt: toDate(row.delivered_at),
+    claimedAt: toDate(row.claimed_at),
+    leaseToken: nullableString(row.lease_token),
+    leaseExpiresAt: toDate(row.lease_expires_at),
     createdAt: toDate(row.created_at) ?? new Date(),
     updatedAt: toDate(row.updated_at) ?? new Date(),
   };
@@ -239,6 +248,12 @@ const MANDATORY_NOTIFICATION_TYPES = new Set([
   'system.maintenance',
   'billing.alert',
 ]);
+
+/** How long a claim lease lives before the event becomes reclaimable. */
+const LEASE_TTL_SECONDS = 300;
+
+/** Maximum retry delay in seconds (1 hour). */
+const MAX_RETRY_DELAY_SECONDS = 3600;
 
 /** Every known notification type key, mandatory first then optional. */
 const ALL_NOTIFICATION_TYPES = [
@@ -469,20 +484,35 @@ export function createDrizzleNotificationsStore(db: FixFlowDb): NotificationsSto
     },
 
     async claimDueOutboxEvents(args) {
+      const leaseToken = crypto.randomUUID();
       const rows = rowsOf(
         await db.execute(sql`
           WITH to_claim AS (
-            SELECT id FROM notification_outbox
-            WHERE status = 'pending'
-              AND next_retry_at <= now()
-              ${args.organizationId ? sql`AND organization_id = ${args.organizationId}` : sql``}
-            ORDER BY next_retry_at ASC
+            SELECT n.id FROM notification_outbox n
+            ${
+              args.organizationId
+                ? sql``
+                : sql`JOIN organizations o ON o.id = n.organization_id AND o.status = 'active'`
+            }
+            WHERE (
+                  n.status = 'pending'
+                  OR (n.status = 'processing' AND n.lease_expires_at <= now())
+                )
+              AND n.next_retry_at <= now()
+              ${args.organizationId ? sql`AND n.organization_id = ${args.organizationId}` : sql``}
+            ORDER BY n.next_retry_at ASC
             LIMIT ${args.limit}
           )
           UPDATE notification_outbox
           SET status = 'processing',
               attempt_count = attempt_count + 1,
-              next_retry_at = now() + ((attempt_count + 1) * interval '30 seconds'),
+              claimed_at = now(),
+              lease_token = ${leaseToken},
+              lease_expires_at = now() + (${LEASE_TTL_SECONDS} * interval '1 second'),
+              next_retry_at = now() + (
+                    least(power(2, attempt_count + 1) * interval '30 seconds',
+                          ${MAX_RETRY_DELAY_SECONDS} * interval '1 second')
+                  ),
               updated_at = now()
           WHERE id IN (SELECT id FROM to_claim)
           RETURNING *
@@ -505,11 +535,18 @@ export function createDrizzleNotificationsStore(db: FixFlowDb): NotificationsSto
               next_retry_at = CASE
                 WHEN ${args.outcome} = 'delivered' THEN next_retry_at
                 WHEN attempt_count >= max_attempts THEN next_retry_at
-                ELSE now() + ((attempt_count + 1) * interval '30 seconds')
+                ELSE now() + (
+                      least(power(2, attempt_count + 1) * interval '30 seconds',
+                            ${MAX_RETRY_DELAY_SECONDS} * interval '1 second')
+                    )
               END,
+              lease_token = null,
+              lease_expires_at = null,
+              claimed_at = null,
               updated_at = now()
           WHERE event_id = ${args.eventId}
             AND organization_id = ${args.organizationId}
+            AND (lease_token IS NULL OR lease_token = ${args.leaseToken ?? null})
           RETURNING *
         `),
       );
@@ -671,6 +708,7 @@ export async function processOutbox(
           eventId: event.eventId,
           organizationId: event.organizationId,
           outcome: 'delivered',
+          leaseToken: event.leaseToken ?? null,
         });
         delivered += 1;
       } catch (err) {
@@ -679,6 +717,7 @@ export async function processOutbox(
           organizationId: event.organizationId,
           outcome: 'failed',
           error: err instanceof Error ? err.message : String(err),
+          leaseToken: event.leaseToken ?? null,
         });
         failed += 1;
       }

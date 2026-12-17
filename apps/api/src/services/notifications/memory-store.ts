@@ -206,6 +206,9 @@ export class MemoryNotificationsStore implements NotificationsStore {
       nextRetryAt: now,
       lastError: null,
       deliveredAt: null,
+      claimedAt: null,
+      leaseToken: null,
+      leaseExpiresAt: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -218,18 +221,26 @@ export class MemoryNotificationsStore implements NotificationsStore {
     limit: number;
   }): Promise<OutboxEvent[]> {
     const now = new Date();
+    const leaseToken = crypto.randomUUID();
     const candidates = Array.from(this.outbox.values()).filter(
       (e) =>
         (args.organizationId == null || e.organizationId === args.organizationId) &&
-        e.status === 'pending' &&
+        (e.status === 'pending' ||
+          (e.status === 'processing' && e.leaseExpiresAt !== null && e.leaseExpiresAt <= now)) &&
         e.nextRetryAt <= now,
     );
     candidates.sort((a, b) => a.nextRetryAt.getTime() - b.nextRetryAt.getTime());
     const claimed = candidates.slice(0, args.limit);
+    const LEASE_TTL_SECONDS = 300;
+    const MAX_RETRY_DELAY_SECONDS = 3600;
     for (const e of claimed) {
       e.status = 'processing';
       e.attemptCount += 1;
-      e.nextRetryAt = new Date(now.getTime() + e.attemptCount * 30 * 1000);
+      e.claimedAt = now;
+      e.leaseToken = leaseToken;
+      e.leaseExpiresAt = new Date(now.getTime() + LEASE_TTL_SECONDS * 1000);
+      const delaySeconds = Math.min(Math.pow(2, e.attemptCount) * 30, MAX_RETRY_DELAY_SECONDS);
+      e.nextRetryAt = new Date(now.getTime() + delaySeconds * 1000);
       e.updatedAt = now;
     }
     return claimed.map((e) => ({ ...e }));
@@ -240,9 +251,14 @@ export class MemoryNotificationsStore implements NotificationsStore {
     organizationId: string;
     outcome: 'delivered' | 'failed';
     error?: string | null;
+    leaseToken?: string | null;
   }): Promise<{ result: 'updated' | 'not_found' }> {
     const event = this.outbox.get(args.eventId);
     if (!event || event.organizationId !== args.organizationId) {
+      return { result: 'not_found' };
+    }
+    // Stale owner rejection: only the current lease holder may resolve.
+    if (event.leaseToken !== null && event.leaseToken !== (args.leaseToken ?? null)) {
       return { result: 'not_found' };
     }
     if (args.outcome === 'delivered') {
@@ -254,9 +270,13 @@ export class MemoryNotificationsStore implements NotificationsStore {
         event.status = 'permanently_failed';
       } else {
         event.status = 'failed';
-        event.nextRetryAt = new Date(Date.now() + (event.attemptCount + 1) * 30 * 1000);
+        const delaySeconds = Math.min(Math.pow(2, event.attemptCount + 1) * 30, 3600);
+        event.nextRetryAt = new Date(Date.now() + delaySeconds * 1000);
       }
     }
+    event.leaseToken = null;
+    event.leaseExpiresAt = null;
+    event.claimedAt = null;
     event.updatedAt = new Date();
     return { result: 'updated' };
   }

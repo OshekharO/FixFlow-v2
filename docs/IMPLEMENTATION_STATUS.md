@@ -1,6 +1,6 @@
 # Implementation Status
 
-**Phase:** 10 — System Reliability, Notifications & Operational Hardening (migration `0010` adds `notification_preferences`, `notification_outbox`, `background_jobs` tables; `/health/live` + enhanced `/ready` with migration count; tenant-aware rate limiting with `X-RateLimit-*` headers; structured `http_request`/`http_error` JSON logging with org/user context)
+**Phase:** 10.2 — Production Readiness Verification & Release Gate (adds outbox lease mechanism/stale-owner protection/exponential backoff on migration `0011`, scheduled outbox processing in Worker cron, org-suspension checks in background ops, rate-limiting and logging redaction tests)
 **Status:** Implemented locally (Phase 4 preserved: `d02a7e2`…`bfd7bb9`; Phase 3 preserved: `3134c45`, `21160ac`,
 `88de909`; Phase 2 `8db1732`, Phase 2 frontend `09aa444`, Phase 2.1
 `91f9d4b`…`4f92e29` preserved; Phase 5 `9aafcc8`, `5edc9d8`, `6b3cbfb`, `36de60f` preserved; Phase 6 preserved).
@@ -10,9 +10,9 @@ disposable real-Neon branch (Gate C/G). Migrations `0002` (Phase 4
 request tables), `0003` (Phase 5 work-order tables), `0004` (Phase 6
 locations/assets/PM), `0006` (Phase 7 automation/notifications), `0007`
 (Phase 7 SLA lifecycle), `0008` (Phase 8 costs), `0009` (Phase 9 platform
-admin), and `0010` (Phase 10 reliability) are generated and PGlite-tested
-locally but **not yet applied live** — this sandbox cannot resolve Neon
-hosts (see Blocked).
+admin), `0010` (Phase 10 reliability), and `0011` (Phase 10.2 outbox
+lease mechanism) are generated and PGlite-tested locally but **not yet
+applied live** — this sandbox cannot resolve Neon hosts (see Blocked).
 The live storage byte round-trip
 and `db:ping` remain blocked only by this sandbox's DNS (see Blocked).
 Nothing is deployed. Email delivery is deliberately not configured in
@@ -597,6 +597,12 @@ DevMailer for auth).
       (`auth.security`, `system.maintenance`, `billing.alert`) enforced
       at the store layer; generated and PGlite-tested only (not applied
       live — sandbox DNS)
+- [x] DB: migration `0011_outbox_lease_mechanism.sql` adds
+      `claimed_at`, `lease_token`, `lease_expires_at` columns plus
+      `notification_outbox_lease_expires_idx` partial index on
+      `status = 'processing'` to `notification_outbox`; Drizzle schema
+      `reliability.ts` updated with lease columns + partial index.
+      Generated and PGlite-tested only (not applied live — sandbox DNS)
 - [x] Shared: Drizzle schema `packages/db/src/schema/reliability.ts`
       (`notificationPreferences`, `notificationOutbox`, `backgroundJobs`)
       exported via `schema/index.ts`; Zod schemas in
@@ -609,13 +615,18 @@ DevMailer for auth).
       `memory-store.ts`) — `get/setNotificationPreferences`
       (mandatory types forced on), `createOutboxEvent` (idempotent by
       `event_id` via `ON CONFLICT DO NOTHING`),
-      `claimDueOutboxEvents` (org-optional, CTE-based), `resolveOutboxEvent`
-      (delivered/failed/permanently_failed + backoff), `processOutbox`
-      (batched claim→deliver→resolve with `OutboxDeliver` callback),
-      `createBackgroundJob`, `claimDueBackgroundJobs` (CTE-based,
-      regardless of org), `resolveBackgroundJob`,
-      `listBackgroundJobs` (org/jobType/status filters, cursor
-      pagination). Routes `GET/PATCH
+      `claimDueOutboxEvents` (org-optional, CTE-based; claims stale
+      processing events after `lease_expires_at`; sets
+      `claimed_at`/`lease_token`/`lease_expires_at` with exponential
+      backoff capped at 1h), `resolveOutboxEvent` (requires matching
+      `leaseToken` — stale owners rejected; delivered/failed/
+      permanently_failed + backoff), `processOutbox` (batched
+      claim→deliver→resolve with `OutboxDeliver` callback; invoked from
+      Worker `scheduled()` cron `0 */5 * * *` alongside `slaSweep`).
+      Background operations skip suspended organizations
+      (`slaSweep` filters to `status='active'` orgs; `claimDueOutboxEvents`
+      joins `organizations` on `status='active'` when no org is
+      specified). Routes `GET/PATCH
       /api/v1/notifications/settings/preferences` (mandatory types
       enforced, PATCH never disables them), `GET
       /api/v1/platform/jobs`, `POST /api/v1/platform/outbox/process`
@@ -626,12 +637,19 @@ DevMailer for auth).
       `rateLimitHeaders` sets `X-RateLimit-Limit/Remaining/Reset` +
       `Retry-After` on 429; `authRateLimiter` and `apiRateLimiter` both
       emit headers and throw `rate_limited` AppError (429). Documented
-      isolate-memory limitation (ADR-0014).
+      isolate-memory limitation (ADR-0014). New test suite
+      (`test/rate-limit.test.ts`, 5 tests) covers fixed-window allow,
+      over-limit reject, window reset, per-user isolation, and
+      keyPrefix isolation.
 - [x] Structured logging: `loggerMiddleware` emits one `http_request`
       JSON line per request (method, path, status, duration, requestId,
       userId, organizationId, isSuperAdminView when available) plus an
       `http_error` line for 5xx responses (error code, message,
-      status). Never logs bodies, headers, or secrets.
+      status). Never logs bodies, headers, or secrets. New test suite
+      (`test/logger-redaction.test.ts`, 7 tests) covers Authorization
+      header redaction, Cookie header redaction, request body redaction,
+      query parameter redaction, safe-field-only `http_request` entries,
+      no-secret `http_error` entries, and connection-string redaction.
 - [x] Health checks: `GET /health/live` (liveness, no dependency
       checks); `GET /ready` enhanced with `migrationCount` from
       `__drizzle_migrations`; `GET /health` retained as liveness alias.
@@ -651,33 +669,44 @@ DevMailer for auth).
       `test/notifications-store.test.ts`; PGlite reliability suite
       (4 tests: tables, preferences, outbox create/claim/resolve,
       background jobs create/claim/resolve/list) in
-      `test/notifications-reliability-pglite.test.ts`; API total
-      210 passing (196 + 14 new Phase 10); web 53 passing
+      `test/notifications-reliability-pglite.test.ts`; PGlite outbox
+      lease suite (10 tests: concurrent claims, expired lease recovery,
+      stale-owner rejection, idempotent enqueue, exponential backoff,
+      permanent failure, abandoned recovery, lost-response, no-token
+      reject) in `test/outbox-lease.test.ts`; logging redaction suite
+      (7 tests) in `test/logger-redaction.test.ts`; rate-limit suite
+      (5 tests) in `test/rate-limit.test.ts`; API total
+      237 passing (23 test files); web 53 passing
 - [x] Quality gates: `tsc --noEmit` 0 errors on api + web + shared;
       prettier all files pass; eslint all changed files pass (2
       pre-existing web `api.ts` unused-import errors on clean main);
-      210 API + 53 web tests pass; web `vite build` OK (~1.3 MB gzip);
+      237 API + 53 web tests pass; web `vite build` OK (~1.3 MB gzip);
       `npm audit` unchanged (4 pre-existing moderate dev-only
       `esbuild` entries)
-- [~] Live migration application: `0010` awaits live application from a
-  DNS-capable environment; PGlite proves embedded-PostgreSQL behavior
+- [~] Live migration application: `0010` and `0011` await live application
+  from a DNS-capable environment; PGlite proves embedded-PostgreSQL
+  behavior
 - [~] Playwright E2E for Phase 10 pages not yet executed (sandbox cannot
   reach Neon-backed smoke Worker); covered locally by PGlite store +
   route security tests
 
-**Phase 10 completion statement:** System reliability, notifications &
+**Phase 10.2 completion statement:** System reliability, notifications &
 operational hardening is implemented and tested locally (migration 0010
 with notification_preferences/notification_outbox/background_jobs,
-NotificationsStore port + Drizzle/memory implementations + processOutbox
-processor, preferences + outbox + jobs API routes, rate limiting with
-`X-RateLimit-*` headers, structured `http_request`/`http_error` logging,
-`/health/live` + enhanced `/ready` with migration count, frontend
-preferences page + super-admin jobs page, all web API client functions,
-routing + nav registration). All typechecks, tests (210 API + 53 web),
+migration 0011 outbox lease mechanism with claimed_at/lease_token/
+lease_expires_at + partial index, NotificationsStore port +
+Drizzle/memory implementations + processOutbox processor invoked from
+Worker scheduled() cron, preferences + outbox + jobs API routes, rate
+limiting with `X-RateLimit-*` headers, structured `http_request`/
+`http_error` logging, `/health/live` + enhanced `/ready` with migration
+count, frontend preferences page + super-admin jobs page, all web API
+client functions, routing + nav registration, background ops skip
+suspended organizations). All typechecks, tests (237 API + 53 web),
 prettier, lint, and builds pass; `npm audit` unchanged. Migration `0010`
-awaits live application from a DNS-capable environment; Playwright E2E
-not yet executed. Phase 10 is **not** claimed fully verified for deployed
-guarantees until live migration and E2E evidence are obtained.
+and `0011` await live application from a DNS-capable environment;
+Playwright E2E not yet executed. Phase 10.2 is **not** claimed fully
+verified for deployed guarantees until live migration and E2E evidence
+are obtained.
 
 ## Known limitations & unresolved questions
 
@@ -698,10 +727,10 @@ guarantees until live migration and E2E evidence are obtained.
 6. **License TBD** by owner.
 
 ## Next step — post-Phase 10
-
 1. From a DNS-capable environment: `db:ping`, `storage:live-test`, and
-   apply + baseline migrations `0002` → `0010` → record live evidence
-   (`db:migrate` applies pending migrations; `0000`/`0001` already applied/baselined).
+   apply + baseline migrations `0002` → `0010` → `0011` → record live
+   evidence (`db:migrate` applies pending migrations; `0000`/`0001`
+   already applied/baselined).
 2. Deploy smoke: Better Auth sign-in under Workers Free CPU limits.
 
 ## Blocked (environment, not code)

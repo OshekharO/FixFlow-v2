@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import {
   boolean,
   index,
@@ -84,6 +85,9 @@ export const notificationOutbox = pgTable(
     nextRetryAt: timestamp('next_retry_at', { withTimezone: true }).notNull().defaultNow(),
     lastError: text('last_error'),
     deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    leaseToken: text('lease_token'),
+    leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
@@ -94,6 +98,9 @@ export const notificationOutbox = pgTable(
     index('notification_outbox_status_next_retry_idx').on(table.status, table.nextRetryAt),
     index('notification_outbox_org_status_idx').on(table.organizationId, table.status),
     index('notification_outbox_event_id_idx').on(table.eventId),
+    index('notification_outbox_lease_expires_idx')
+      .on(table.leaseExpiresAt)
+      .where(eq(table.status, 'processing')),
   ],
 );
 

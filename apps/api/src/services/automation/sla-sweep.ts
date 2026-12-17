@@ -1,6 +1,6 @@
-import { and, eq, gte, isNull, lt, lte, sql } from 'drizzle-orm';
+import { and, eq, gte, isNull, lt, lte, sql, inArray } from 'drizzle-orm';
 import { createDb, type FixFlowDb } from '@fixflow/db';
-import { maintenanceRequests, notifications, workOrders } from '@fixflow/db';
+import { maintenanceRequests, notifications, organizations, workOrders } from '@fixflow/db';
 
 /**
  * Phase 7.1 SLA sweep function (hardened).
@@ -249,6 +249,7 @@ async function sweepEntityType(
 async function sweepRequests(
   db: FixFlowDb,
   organizationId: string | undefined,
+  organizationIds: string[] | undefined,
 ): Promise<{
   breached: number;
   escalated: number;
@@ -263,6 +264,8 @@ async function sweepRequests(
   ];
   if (organizationId) {
     breachConditions.push(eq(maintenanceRequests.organizationId, organizationId));
+  } else if (organizationIds) {
+    breachConditions.push(inArray(maintenanceRequests.organizationId, organizationIds));
   }
   const breachRows = await db
     .select({
@@ -286,6 +289,8 @@ async function sweepRequests(
   ];
   if (organizationId) {
     warningConditions.push(eq(maintenanceRequests.organizationId, organizationId));
+  } else if (organizationIds) {
+    warningConditions.push(inArray(maintenanceRequests.organizationId, organizationIds));
   }
   const warningRows = await db
     .select({
@@ -320,6 +325,7 @@ async function sweepRequests(
 async function sweepWorkOrders(
   db: FixFlowDb,
   organizationId: string | undefined,
+  organizationIds: string[] | undefined,
 ): Promise<{
   breached: number;
   escalated: number;
@@ -330,6 +336,8 @@ async function sweepWorkOrders(
   const conditions = [lt(workOrders.slaDueAt, new Date()), isNull(workOrders.closedAt)];
   if (organizationId) {
     conditions.push(eq(workOrders.organizationId, organizationId));
+  } else if (organizationIds) {
+    conditions.push(inArray(workOrders.organizationId, organizationIds));
   }
   const rows = await db
     .select({
@@ -352,8 +360,19 @@ export async function slaSweep(
 ): Promise<SlaSweepResult> {
   const db = createDbFromUrl(databaseUrl);
   try {
-    const reqResult = await sweepRequests(db, input.organizationId);
-    const woResult = await sweepWorkOrders(db, input.organizationId);
+    // When sweeping all organizations, skip suspended ones so background
+    // operations do not act on behalf of a suspended org.
+    let organizationIds: string[] | undefined;
+    if (!input.organizationId) {
+      const activeOrgs = await db
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(eq(organizations.status, 'active'));
+      organizationIds = activeOrgs.map((o) => o.id);
+    }
+
+    const reqResult = await sweepRequests(db, input.organizationId, organizationIds);
+    const woResult = await sweepWorkOrders(db, input.organizationId, organizationIds);
     return {
       breached: reqResult.breached + woResult.breached,
       escalated: reqResult.escalated + woResult.escalated,

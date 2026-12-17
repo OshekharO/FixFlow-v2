@@ -39,7 +39,7 @@ import {
 } from './services/preventive-maintenance/store.js';
 import { createDrizzleAutomationRulesStore } from './services/automation/store.js';
 import { createAutomationEngine } from './services/automation/engine.js';
-import { createDrizzleNotificationsStore } from './services/notifications/store.js';
+import { createDrizzleNotificationsStore, processOutbox } from './services/notifications/store.js';
 import { slaSweep } from './services/automation/sla-sweep.js';
 import type { SlaSweepResult } from './services/automation/sla-sweep.js';
 import packageJson from '../package.json' with { type: 'json' };
@@ -335,6 +335,37 @@ export default {
     try {
       const result: SlaSweepResult = await slaSweep(databaseUrl, {});
       log('completed', result);
+
+      // Process the reliable notification outbox on every scheduled tick so
+      // pending/expired-lease events are delivered automatically without an
+      // external caller. Failures here do not fail the cron invocation: a
+      // stuck outbox is retried on the next tick via lease expiry.
+      try {
+        const store = createDrizzleNotificationsStore(dbForUrl(databaseUrl));
+        const outboxResult = await processOutbox(
+          store,
+          async (_event: {
+            eventType: string;
+            payload: Record<string, unknown>;
+            recipientMembershipId: string | null;
+          }) => {
+            console.error(
+              JSON.stringify({
+                ts: new Date().toISOString(),
+                event: 'notification_outbox_scheduled_delivery',
+                eventType: _event.eventType,
+                recipientMembershipId: _event.recipientMembershipId,
+              }),
+            );
+          },
+          { limitPerBatch: 50 },
+        );
+        log('outbox_completed', outboxResult);
+      } catch (outboxErr) {
+        log('outbox_failed', {
+          error: outboxErr instanceof Error ? outboxErr.message : 'unknown error',
+        });
+      }
     } catch (err) {
       log('failed', {
         error: err instanceof Error ? err.message : 'unknown error',
