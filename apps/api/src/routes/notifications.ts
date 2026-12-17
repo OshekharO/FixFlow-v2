@@ -1,7 +1,13 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { PERMISSIONS, markNotificationReadRequestSchema } from '@fixflow/shared';
+import {
+  PERMISSIONS,
+  markNotificationReadRequestSchema,
+  mandatoryNotificationTypeValues,
+  notificationPreferencesResponseSchema,
+  updateNotificationPreferencesRequestSchema,
+} from '@fixflow/shared';
 import type { Context } from 'hono';
 import type { AppEnv } from '../env.js';
 import type { AppDeps } from '../deps.js';
@@ -36,7 +42,7 @@ const validate = <T extends z.ZodTypeAny>(schema: T) =>
     }
   });
 
-function getNotificationsStore(deps: AppDeps, c: Context<AppEnv>): NotificationsStore {
+export function getNotificationsStore(deps: AppDeps, c: Context<AppEnv>): NotificationsStore {
   const store = deps.getNotificationsStore?.(c.env) ?? null;
   if (!store) {
     throw new AppError('database_unavailable', 'Database is not configured', 503);
@@ -136,6 +142,77 @@ export function notificationsRoutes(deps: AppDeps) {
     });
     return c.json(successBody({ count: outcome.count }, c.get('requestId')));
   });
+
+  // ---------- Get notification preferences ----------
+  // Returns every notification type with its effective enabled state.
+  // Mandatory types are always enabled and cannot be disabled.
+
+  routes.get(
+    '/settings/preferences',
+    requirePermission(PERMISSIONS.notificationsView),
+    async (c) => {
+      const tenant = c.get('tenant')!;
+      const store = getNotificationsStore(deps, c);
+      const membershipId = tenant.membership?.id ?? null;
+      if (!membershipId) {
+        throw new AppError('forbidden', 'No active membership', 403);
+      }
+      const preferences = await store.getNotificationPreferences({
+        organizationId: tenant.organization.id,
+        membershipId,
+      });
+      return c.json(
+        successBody(
+          notificationPreferencesResponseSchema.parse({ preferences }),
+          c.get('requestId'),
+        ),
+      );
+    },
+  );
+
+  // ---------- Update notification preferences ----------
+  // Only optional types may be toggled; mandatory types are always enabled.
+
+  routes.patch(
+    '/settings/preferences',
+    requirePermission(PERMISSIONS.notificationsView),
+    validate(updateNotificationPreferencesRequestSchema),
+    async (c) => {
+      const tenant = c.get('tenant')!;
+      const store = getNotificationsStore(deps, c);
+      const body = c.req.valid('json');
+      const membershipId = tenant.membership?.id ?? null;
+      if (!membershipId) {
+        throw new AppError('forbidden', 'No active membership', 403);
+      }
+      const mandatory = new Set<string>(mandatoryNotificationTypeValues);
+      for (const p of body.preferences) {
+        if (mandatory.has(p.notificationType) && p.enabled === false) {
+          return rejectValidation(
+            [
+              {
+                path: `preferences.${p.notificationType}`,
+                message: `'${p.notificationType}' is mandatory and cannot be disabled`,
+              },
+            ],
+            c.get('requestId'),
+            c,
+          );
+        }
+      }
+      const preferences = await store.updateNotificationPreferences({
+        organizationId: tenant.organization.id,
+        membershipId,
+        preferences: body.preferences,
+      });
+      return c.json(
+        successBody(
+          notificationPreferencesResponseSchema.parse({ preferences }),
+          c.get('requestId'),
+        ),
+      );
+    },
+  );
 
   return routes;
 }

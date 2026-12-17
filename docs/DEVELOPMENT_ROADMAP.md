@@ -151,11 +151,31 @@ preview branches, load smoke within free budgets.
 **Acceptance:** Fresh org onboards end-to-end in staging via runbook with
 no code changes; known-limitations list published in IMPLEMENTATION_STATUS.
 
+## Phase 10 — System reliability, notifications & operational hardening
+
+**Objectives:** Observable, resilient operations platform with user-controlled
+notification preferences, durable outbox, background job tracking, improved
+rate limiting, structured logging, and enhanced health checks.
+**Scope:** Migration `0010` (`notification_preferences`, `notification_outbox`,
+`background_jobs`); `NotificationsStore` port + Drizzle/memory
+implementations + `processOutbox` processor; preferences + outbox + jobs
+API routes (`/notifications/settings/preferences`, `/platform/jobs`,
+`/platform/outbox/process`); rate limiting with `X-RateLimit-*` headers
+and `Retry-After`; structured `http_request`/`http_error` JSON logging;
+`GET /health/live` + enhanced `GET /ready` with migration count;
+frontend `/settings/notifications` preferences page + `/super-admin/jobs`
+page; web API client functions; routing + nav registration.
+**Dependencies:** Phase 9. **Testing:** PGlite store tests + memory store
+tests + API route tests + frontend jsdom tests; E2E blocked by sandbox DNS.
+**Acceptance:** All typechecks, prettier, eslint, vitest pass; web
+`vite build` OK; migrations PGlite-tested; docs updated
+(IMPLEMENTATION_STATUS Phase 10 section).
+
 ## Cross-phase rules
 
 - No phase starts before its predecessor's acceptance gate (spikes inside
   a phase are time-boxed and recorded, not silent scope creep).
 - Every phase: migrations reviewed, tenant-isolation tests for new tables,
   audit rows for new mutations, docs updated (CHANGELOG + STATUS).
-- AI automation remains out of scope through Phase 9; the automation
+- AI automation remains out of scope through Phase 10; the automation
   module's interface is the isolation boundary if revisited later.

@@ -12,6 +12,7 @@ export * from './schemas/locations.js';
 export * from './schemas/assets.js';
 export * from './schemas/preventive-maintenance.js';
 export * from './schemas/automation.js';
+export * from './schemas/reliability.js';
 export * from './automation-lifecycle.js';
 export * from './request-lifecycle.js';
 export * from './work-order-lifecycle.js';

@@ -1,6 +1,6 @@
 # Implementation Status
 
-**Phase:** 9 — Platform Administration & Organizational Governance (`organization_invitations` table, `currency` on `organization_settings`, suspension fields on `organizations`; `platform.organizations.manage`, `platform.config.manage`, `platform.analytics.view`, `platform.audit.view` permissions; `user.platformRole` `super_admin`)
+**Phase:** 10 — System Reliability, Notifications & Operational Hardening (migration `0010` adds `notification_preferences`, `notification_outbox`, `background_jobs` tables; `/health/live` + enhanced `/ready` with migration count; tenant-aware rate limiting with `X-RateLimit-*` headers; structured `http_request`/`http_error` JSON logging with org/user context)
 **Status:** Implemented locally (Phase 4 preserved: `d02a7e2`…`bfd7bb9`; Phase 3 preserved: `3134c45`, `21160ac`,
 `88de909`; Phase 2 `8db1732`, Phase 2 frontend `09aa444`, Phase 2.1
 `91f9d4b`…`4f92e29` preserved; Phase 5 `9aafcc8`, `5edc9d8`, `6b3cbfb`, `36de60f` preserved; Phase 6 preserved).
@@ -8,14 +8,16 @@ Migration `0001` is applied to live Neon `main` and baselined in
 `drizzle.__drizzle_migrations` (Gate B); atomicity/isolation proven on a
 disposable real-Neon branch (Gate C/G). Migrations `0002` (Phase 4
 request tables), `0003` (Phase 5 work-order tables), `0004` (Phase 6
-locations/assets/PM), and `0006` (Phase 7 automation/notifications) are
-generated and PGlite-tested locally but **not yet applied live** — this
-sandbox cannot resolve Neon hosts (see Blocked).
+locations/assets/PM), `0006` (Phase 7 automation/notifications), `0007`
+(Phase 7 SLA lifecycle), `0008` (Phase 8 costs), `0009` (Phase 9 platform
+admin), and `0010` (Phase 10 reliability) are generated and PGlite-tested
+locally but **not yet applied live** — this sandbox cannot resolve Neon
+hosts (see Blocked).
 The live storage byte round-trip
 and `db:ping` remain blocked only by this sandbox's DNS (see Blocked).
 Nothing is deployed. Email delivery is deliberately not configured in
 Phase 2 (ADR-0014).
-**Date:** 2026-12-16
+**Date:** 2026-12-17
 
 ## Completed
 
@@ -581,6 +583,102 @@ implements the full invitation lifecycle (create/list/revoke/accept)
 with in-app acceptance (no email dependency). Membership `invited`
 status remains available for use.
 
+## Phase 10 (system reliability, notifications & operational hardening)
+
+Design contract: Phase 10 extends Phase 7 (notifications) with user
+preferences, durable outbox, background job tracking/observability, rate
+limiting improvements, structured logging, enhanced health checks, and
+operational pages. No email/SMS/third-party messaging (in-app only,
+DevMailer for auth).
+
+- [x] DB: migration `0010_reliability_notifications_jobs.sql` adds
+      `notification_preferences`, `notification_outbox`, `background_jobs`
+      tables with indexes, plus mandatory notification types
+      (`auth.security`, `system.maintenance`, `billing.alert`) enforced
+      at the store layer; generated and PGlite-tested only (not applied
+      live — sandbox DNS)
+- [x] Shared: Drizzle schema `packages/db/src/schema/reliability.ts`
+      (`notificationPreferences`, `notificationOutbox`, `backgroundJobs`)
+      exported via `schema/index.ts`; Zod schemas in
+      `packages/shared/src/schemas/reliability.ts` (preferences, outbox
+      status/list, background job status/list, health live/ready with
+      `migrationCount`) + `health.ts` updated; exported via
+      `shared/src/index.ts`
+- [x] API: `NotificationsStore` port + Drizzle + memory
+      implementations (`apps/api/src/services/notifications/store.ts`,
+      `memory-store.ts`) — `get/setNotificationPreferences`
+      (mandatory types forced on), `createOutboxEvent` (idempotent by
+      `event_id` via `ON CONFLICT DO NOTHING`),
+      `claimDueOutboxEvents` (org-optional, CTE-based), `resolveOutboxEvent`
+      (delivered/failed/permanently_failed + backoff), `processOutbox`
+      (batched claim→deliver→resolve with `OutboxDeliver` callback),
+      `createBackgroundJob`, `claimDueBackgroundJobs` (CTE-based,
+      regardless of org), `resolveBackgroundJob`,
+      `listBackgroundJobs` (org/jobType/status filters, cursor
+      pagination). Routes `GET/PATCH
+      /api/v1/notifications/settings/preferences` (mandatory types
+      enforced, PATCH never disables them), `GET
+      /api/v1/platform/jobs`, `POST /api/v1/platform/outbox/process`
+      (super-admin only). `getNotificationsStore` exported from
+      notifications routes.
+- [x] Rate limiting: `createRateLimiter` now returns `RateLimitResult`
+      (`allowed`, `remaining`, `resetAt`, `retryAfterSeconds`); shared
+      `rateLimitHeaders` sets `X-RateLimit-Limit/Remaining/Reset` +
+      `Retry-After` on 429; `authRateLimiter` and `apiRateLimiter` both
+      emit headers and throw `rate_limited` AppError (429). Documented
+      isolate-memory limitation (ADR-0014).
+- [x] Structured logging: `loggerMiddleware` emits one `http_request`
+      JSON line per request (method, path, status, duration, requestId,
+      userId, organizationId, isSuperAdminView when available) plus an
+      `http_error` line for 5xx responses (error code, message,
+      status). Never logs bodies, headers, or secrets.
+- [x] Health checks: `GET /health/live` (liveness, no dependency
+      checks); `GET /ready` enhanced with `migrationCount` from
+      `__drizzle_migrations`; `GET /health` retained as liveness alias.
+      `readyResponseSchema` gains optional `migrationCount`.
+- [x] Frontend: `NotificationPreferencesPage` at
+      `/settings/notifications` (mandatory types always-on/read-only,
+      optional types togglable, auto-save via PATCH); `SuperAdminJobsPage`
+      at `/super-admin/jobs` (job list with status/type filters, status
+      summary cards, process-outbox action); route constants in
+      `lib/routes.ts` (`settingsNotifications`, `superAdminJobs`);
+      nav items in `lib/navigation.ts` (Notification preferences under
+      Organization Settings → Phase 10; Jobs under Platform → Phase 10);
+      4 route entries in `App.tsx`; Web API client functions
+      `getNotificationPreferences`, `updateNotificationPreferences`,
+      `getPlatformJobs`, `processOutbox` in `apps/web/src/lib/api.ts`
+- [x] Tests: API memory store reliability suite (12 tests) appended to
+      `test/notifications-store.test.ts`; PGlite reliability suite
+      (4 tests: tables, preferences, outbox create/claim/resolve,
+      background jobs create/claim/resolve/list) in
+      `test/notifications-reliability-pglite.test.ts`; API total
+      210 passing (196 + 14 new Phase 10); web 53 passing
+- [x] Quality gates: `tsc --noEmit` 0 errors on api + web + shared;
+      prettier all files pass; eslint all changed files pass (2
+      pre-existing web `api.ts` unused-import errors on clean main);
+      210 API + 53 web tests pass; web `vite build` OK (~1.3 MB gzip);
+      `npm audit` unchanged (4 pre-existing moderate dev-only
+      `esbuild` entries)
+- [~] Live migration application: `0010` awaits live application from a
+  DNS-capable environment; PGlite proves embedded-PostgreSQL behavior
+- [~] Playwright E2E for Phase 10 pages not yet executed (sandbox cannot
+  reach Neon-backed smoke Worker); covered locally by PGlite store +
+  route security tests
+
+**Phase 10 completion statement:** System reliability, notifications &
+operational hardening is implemented and tested locally (migration 0010
+with notification_preferences/notification_outbox/background_jobs,
+NotificationsStore port + Drizzle/memory implementations + processOutbox
+processor, preferences + outbox + jobs API routes, rate limiting with
+`X-RateLimit-*` headers, structured `http_request`/`http_error` logging,
+`/health/live` + enhanced `/ready` with migration count, frontend
+preferences page + super-admin jobs page, all web API client functions,
+routing + nav registration). All typechecks, tests (210 API + 53 web),
+prettier, lint, and builds pass; `npm audit` unchanged. Migration `0010`
+awaits live application from a DNS-capable environment; Playwright E2E
+not yet executed. Phase 10 is **not** claimed fully verified for deployed
+guarantees until live migration and E2E evidence are obtained.
+
 ## Known limitations & unresolved questions
 
 1. **Email delivery unconfigured** — reset/verification mail uses a dev-only
@@ -593,16 +691,43 @@ status remains available for use.
 3. **Invitations deferred** — `invited` membership status is reserved/unused
    until Phase 7 email exists (ADR-0016); Phase 9 implements the full
    invitation lifecycle (create/list/revoke/accept) independent of email.
-4. **Free-tier figures are a 2026-12-16 snapshot** — re-verify at deploy.
-5. **License TBD** by owner.
+4. **Rate limiting is isolate-memory only** — counters reset on Worker
+   isolate recycling; production should add Cloudflare WAF rate-limiting
+   rules at the edge (ADR-0014). Not a globally consistent limiter.
+5. **Free-tier figures are a 2026-12-17 snapshot** — re-verify at deploy.
+6. **License TBD** by owner.
 
-## Next step — post-Phase 7
+## Next step — post-Phase 10
 
 1. From a DNS-capable environment: `db:ping`, `storage:live-test`, and
-   apply + baseline migrations `0002` → `0006` → record live evidence
+   apply + baseline migrations `0002` → `0010` → record live evidence
    (`db:migrate` applies pending migrations; `0000`/`0001` already applied/baselined).
 2. Deploy smoke: Better Auth sign-in under Workers Free CPU limits.
-3. Phase 8: analytics.
+
+## Blocked (environment, not code)
+
+1. **Sandbox DNS cannot resolve Neon hosts.** Node returns `ENOTFOUND` for
+   the DB endpoint and storage host despite `nslookup 8.8.8.8` resolving;
+   `example.com`/`console.neon.tech` work. Consequences:
+   - `npm run db:ping` from this environment cannot reach Neon
+     (migrations `0000`/`0001` applied via MCP and baselined; Phase 4
+     migration `0002`, Phase 5 migration `0003`, Phase 6 migration `0004`,
+     Phase 7 migrations `0006`/`0007`, Phase 8 migration `0008`, Phase 9
+     migration `0009`, and Phase 10 migration `0010` generated +
+     PGlite-tested but **not applied live** — apply from a DNS-capable
+     environment, then baseline); PGlite proves embedded-PostgreSQL
+     behavior, MCP proves live schema.
+   - `npm run storage:live-test` (signed PUT → HEAD → unsigned-GET
+     rejection → presigned GET → DELETE) cannot complete here.
+   - Wrangler `/ready` here reports `database: error` /
+     `storage: configured`, not a live `ok`.
+     **Action needed:** run `db:ping` and `storage:live-test`
+     from a DNS-capable machine (or Workers runtime) and record `ok` evidence.
+2. **Workers Free 10 ms CPU vs Better Auth password hashing** is unverified
+   until a real deploy; watch for Error 1102 (ADR-0014 fallback: Neon Auth).
+3. **npm audit:** 4 moderate `esbuild` entries remain in the dev-only
+   `drizzle-kit` chain (disposition above); no production/runtime findings.
+   Revisit before deploy.
 
 **Phase 6 completion statement:** Location, asset, and preventive maintenance modules are implemented and tested locally (Drizzle schema + PGlite-tested migration 0004, API stores + memory stores, frontend pages + jsdom tests, shared Zod contracts), with migration `0001` applied to live Neon and atomicity/isolation proven on a disposable real-Neon branch; the only outstanding evidence is the live storage round-trip, `db:ping` from a DNS-capable host, and Workers CPU behavior on a real deploy — all explicitly blocked/recorded above. Phase 6 is **not** claimed fully verified for deployed guarantees.
 

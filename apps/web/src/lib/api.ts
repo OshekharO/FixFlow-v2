@@ -1,29 +1,32 @@
 import {
   automationRuleListResponseSchema,
   automationRuleResponseSchema,
+  backgroundJobListResponseSchema,
   costReportResponseSchema,
   exportResponseSchema,
+  healthResponseSchema,
+  notificationListResponseSchema,
+  notificationPreferencesResponseSchema,
   organizationInvitationRequestSchema,
   organizationInvitationResponseSchema,
   organizationSettingsResponseSchema,
   organizationSettingsUpdateSchema,
   platformOrganizationResponseSchema,
   platformOverviewResponseSchema,
-  workOrderCostEntryResponseSchema,
-  overviewMetricsResponseSchema,
+  readyResponseSchema,
   requestsReportResponseSchema,
   slaReportResponseSchema,
   technicianPerformanceSchema,
+  workOrderCostEntryResponseSchema,
   workOrdersReportResponseSchema,
   assetReportResponseSchema,
+  overviewMetricsResponseSchema,
   currentUserResponseSchema,
-  healthResponseSchema,
-  notificationListResponseSchema,
-  readyResponseSchema,
   testAutomationRuleResponseSchema,
   type AnalyticsQuery,
   type AssetReportResponse,
   type AutomationRuleResponse,
+  type BackgroundJobListResponse,
   type CostReportResponse,
   type CreateWorkOrderCostEntryRequest,
   type CurrentUserResponse,
@@ -31,6 +34,7 @@ import {
   type ExportResponse,
   type HealthResponse,
   type NotificationListResponse,
+  type NotificationPreferencesResponse,
   type OverviewMetricsResponse,
   type PlatformOrganizationResponse,
   type PlatformOverviewResponse,
@@ -38,6 +42,7 @@ import {
   type RequestsReportResponse,
   type SlaReportResponse,
   type TechnicianPerformance,
+  type UpdateNotificationPreferencesRequest,
   type WorkOrderCostEntryResponse,
   type WorkOrdersReportResponse,
 } from '@fixflow/shared';
@@ -287,6 +292,29 @@ export async function markAllNotificationsRead(organizationId: string): Promise<
     '/api/v1/notifications/mark-all-read',
     z.object({ count: z.number().int().nonnegative() }),
     { method: 'POST', organizationId },
+  );
+}
+
+/* ---------------- Notification preferences ---------------- */
+
+export async function getNotificationPreferences(
+  organizationId: string,
+): Promise<NotificationPreferencesResponse> {
+  return fetchData(
+    '/api/v1/notifications/settings/preferences',
+    notificationPreferencesResponseSchema,
+    { organizationId },
+  );
+}
+
+export async function updateNotificationPreferences(
+  organizationId: string,
+  body: UpdateNotificationPreferencesRequest,
+): Promise<NotificationPreferencesResponse> {
+  return mutateData(
+    '/api/v1/notifications/settings/preferences',
+    notificationPreferencesResponseSchema,
+    { method: 'PATCH', body, organizationId },
   );
 }
 
@@ -545,6 +573,45 @@ export async function getPlatformAuditLogs(
         }),
       }),
     }),
+  );
+}
+
+/* ---------------- Platform jobs & outbox ---------------- */
+
+export interface PlatformJobFilters {
+  jobType?: string | undefined;
+  status?: string | undefined;
+  limit?: number | undefined;
+  cursor?: string | undefined;
+}
+
+export async function getPlatformJobs(
+  filters: PlatformJobFilters = {},
+): Promise<BackgroundJobListResponse> {
+  const search = new URLSearchParams();
+  if (filters.jobType) search.set('jobType', filters.jobType);
+  if (filters.status) search.set('status', filters.status);
+  if (filters.limit !== undefined) search.set('limit', String(filters.limit));
+  if (filters.cursor) search.set('cursor', filters.cursor);
+  return fetchData(
+    `/api/v1/platform/jobs${search.toString() ? `?${search.toString()}` : ''}`,
+    backgroundJobListResponseSchema,
+  );
+}
+
+export async function processOutbox(): Promise<{
+  processed: number;
+  delivered: number;
+  failed: number;
+}> {
+  return mutateData(
+    '/api/v1/platform/outbox/process',
+    z.object({
+      processed: z.number().int().nonnegative(),
+      delivered: z.number().int().nonnegative(),
+      failed: z.number().int().nonnegative(),
+    }),
+    { method: 'POST' },
   );
 }
 

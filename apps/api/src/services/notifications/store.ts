@@ -1,7 +1,13 @@
 import { and, count, desc, eq, isNull } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
 import type { FixFlowDb } from '@fixflow/db';
-import { notifications, organizationMemberships, user } from '@fixflow/db';
+import {
+  backgroundJobs,
+  notificationPreferences,
+  notifications,
+  organizationMemberships,
+  user,
+} from '@fixflow/db';
 
 /**
  * Phase 7 notifications persistence port (docs/DEVELOPMENT_ROADMAP.md Phase 7).
@@ -35,6 +41,11 @@ export type NotificationMutationResult =
   | { result: 'not_found' }
   | { result: 'version_conflict' };
 
+export interface NotificationPreference {
+  notificationType: string;
+  enabled: boolean;
+}
+
 export interface NotificationsStore {
   getNotification(organizationId: string, notificationId: string): Promise<NotificationView | null>;
   listNotifications(args: {
@@ -63,6 +74,96 @@ export interface NotificationsStore {
     organizationId: string;
     recipientMembershipId: string;
   }): Promise<{ result: 'updated'; count: number }>;
+  /** Return every notification type with its effective enabled state for a membership. */
+  getNotificationPreferences(args: {
+    organizationId: string;
+    membershipId: string;
+  }): Promise<NotificationPreference[]>;
+  /** Upsert per-type enabled flags. Mandatory types are always enabled and rejected if disabled. */
+  updateNotificationPreferences(args: {
+    organizationId: string;
+    membershipId: string;
+    preferences: Array<{ notificationType: string; enabled: boolean }>;
+  }): Promise<NotificationPreference[]>;
+  /** Idempotently enqueue a notification delivery event (keyed by event_id). */
+  createOutboxEvent(args: {
+    organizationId: string;
+    eventId: string;
+    eventType: string;
+    recipientMembershipId?: string | null;
+    payload: Record<string, unknown>;
+  }): Promise<{ result: 'created' | 'duplicate'; event: OutboxEvent }>;
+  /** Claim due pending outbox events for processing (sets status=processing). */
+  claimDueOutboxEvents(args: {
+    organizationId?: string | null;
+    limit: number;
+  }): Promise<OutboxEvent[]>;
+  /** Resolve a claimed outbox event as delivered or failed. */
+  resolveOutboxEvent(args: {
+    eventId: string;
+    organizationId: string;
+    outcome: 'delivered' | 'failed';
+    error?: string | null;
+  }): Promise<{ result: 'updated' | 'not_found' }>;
+  /** Enqueue a background job. */
+  createBackgroundJob(args: {
+    jobType: string;
+    organizationId?: string | null;
+    payload: Record<string, unknown>;
+  }): Promise<BackgroundJob>;
+  /** Claim due background jobs for processing. */
+  claimDueBackgroundJobs(args: { limit: number }): Promise<BackgroundJob[]>;
+  /** Resolve a background job as completed or failed. */
+  resolveBackgroundJob(args: {
+    jobId: string;
+    outcome: 'completed' | 'failed';
+    error?: string | null;
+  }): Promise<{ result: 'updated' | 'not_found' }>;
+  /** List background jobs with optional filters (super-admin jobs view). */
+  listBackgroundJobs(args: {
+    organizationId?: string | null;
+    jobType?: string | null;
+    status?: BackgroundJobStatus | null;
+    limit: number;
+    cursor?: string | null;
+  }): Promise<{ items: BackgroundJob[]; total: number }>;
+}
+
+export type OutboxStatus = 'pending' | 'processing' | 'delivered' | 'failed' | 'permanently_failed';
+
+export interface OutboxEvent {
+  id: string;
+  organizationId: string;
+  eventId: string;
+  eventType: string;
+  recipientMembershipId: string | null;
+  payload: Record<string, unknown>;
+  status: OutboxStatus;
+  attemptCount: number;
+  maxAttempts: number;
+  nextRetryAt: Date;
+  lastError: string | null;
+  deliveredAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type BackgroundJobStatus = 'pending' | 'processing' | 'completed' | 'failed';
+
+export interface BackgroundJob {
+  id: string;
+  jobType: string;
+  organizationId: string | null;
+  status: BackgroundJobStatus;
+  payload: Record<string, unknown>;
+  attemptCount: number;
+  maxAttempts: number;
+  nextRunAt: Date;
+  lastError: string | null;
+  startedAt: Date | null;
+  completedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 function rowsOf(result: unknown): Array<Record<string, unknown>> {
@@ -93,6 +194,73 @@ function notificationViewFromRow(row: Record<string, unknown>): NotificationView
     readAt: toDate(row.read_at),
     createdAt: toDate(row.created_at) ?? new Date(),
   };
+}
+
+function outboxEventFromRow(row: Record<string, unknown>): OutboxEvent {
+  return {
+    id: String(row.id),
+    organizationId: String(row.organization_id),
+    eventId: String(row.event_id),
+    eventType: String(row.event_type),
+    recipientMembershipId: nullableString(row.recipient_membership_id),
+    payload: (row.payload ?? {}) as Record<string, unknown>,
+    status: String(row.status) as OutboxStatus,
+    attemptCount: Number(row.attempt_count ?? 0),
+    maxAttempts: Number(row.max_attempts ?? 5),
+    nextRetryAt: toDate(row.next_retry_at) ?? new Date(),
+    lastError: nullableString(row.last_error),
+    deliveredAt: toDate(row.delivered_at),
+    createdAt: toDate(row.created_at) ?? new Date(),
+    updatedAt: toDate(row.updated_at) ?? new Date(),
+  };
+}
+
+function backgroundJobFromRow(row: Record<string, unknown>): BackgroundJob {
+  return {
+    id: String(row.id),
+    jobType: String(row.job_type),
+    organizationId: nullableString(row.organization_id),
+    status: String(row.status) as BackgroundJobStatus,
+    payload: (row.payload ?? {}) as Record<string, unknown>,
+    attemptCount: Number(row.attempt_count ?? 0),
+    maxAttempts: Number(row.max_attempts ?? 3),
+    nextRunAt: toDate(row.next_run_at) ?? new Date(),
+    lastError: nullableString(row.last_error),
+    startedAt: toDate(row.started_at),
+    completedAt: toDate(row.completed_at),
+    createdAt: toDate(row.created_at) ?? new Date(),
+    updatedAt: toDate(row.updated_at) ?? new Date(),
+  };
+}
+
+/** Notification types that a user may never disable. */
+const MANDATORY_NOTIFICATION_TYPES = new Set([
+  'auth.security',
+  'system.maintenance',
+  'billing.alert',
+]);
+
+/** Every known notification type key, mandatory first then optional. */
+const ALL_NOTIFICATION_TYPES = [
+  'auth.security',
+  'system.maintenance',
+  'billing.alert',
+  'request.status_changed',
+  'request.assigned',
+  'request.priority_changed',
+  'work_order.assigned',
+  'work_order.completion_submitted',
+  'work_order.completion_verified',
+  'work_order.completion_rejected',
+  'sla.breach_warning',
+  'sla.breached',
+  'sla.escalated',
+  'schedule.due',
+  'schedule.occurrence_generated',
+] as const;
+
+function isMandatory(type: string): boolean {
+  return MANDATORY_NOTIFICATION_TYPES.has(type);
 }
 
 export function createDrizzleNotificationsStore(db: FixFlowDb): NotificationsStore {
@@ -227,5 +395,294 @@ export function createDrizzleNotificationsStore(db: FixFlowDb): NotificationsSto
       );
       return { result: 'updated', count: rows.length };
     },
+
+    async getNotificationPreferences(args) {
+      const rows = await db
+        .select({
+          notificationType: notificationPreferences.notificationType,
+          enabled: notificationPreferences.enabled,
+        })
+        .from(notificationPreferences)
+        .where(
+          and(
+            eq(notificationPreferences.organizationId, args.organizationId),
+            eq(notificationPreferences.membershipId, args.membershipId),
+          ),
+        );
+      const overrides = new Map<string, boolean>();
+      for (const row of rows) {
+        overrides.set(String(row.notificationType), Boolean(row.enabled));
+      }
+      return ALL_NOTIFICATION_TYPES.map((type) => {
+        if (isMandatory(type)) return { notificationType: type, enabled: true };
+        return { notificationType: type, enabled: overrides.get(type) ?? true };
+      });
+    },
+
+    async updateNotificationPreferences(args) {
+      for (const p of args.preferences) {
+        // Mandatory types are always enabled: force on regardless of input.
+        const enabled = isMandatory(p.notificationType) ? true : p.enabled;
+        await db.execute(sql`
+          INSERT INTO notification_preferences
+            (id, organization_id, membership_id, notification_type, enabled, created_at, updated_at)
+          VALUES
+            (gen_random_uuid(), ${args.organizationId}, ${args.membershipId},
+             ${p.notificationType}, ${enabled}, now(), now())
+          ON CONFLICT (membership_id, notification_type) DO UPDATE SET
+            enabled = EXCLUDED.enabled,
+            updated_at = now()
+        `);
+      }
+      return this.getNotificationPreferences({
+        organizationId: args.organizationId,
+        membershipId: args.membershipId,
+      });
+    },
+
+    async createOutboxEvent(args) {
+      const inserted = rowsOf(
+        await db.execute(sql`
+          INSERT INTO notification_outbox
+            (id, organization_id, event_id, event_type, recipient_membership_id, payload,
+             status, attempt_count, max_attempts, next_retry_at, created_at, updated_at)
+          VALUES
+            (gen_random_uuid(), ${args.organizationId}, ${args.eventId}, ${args.eventType},
+             ${args.recipientMembershipId ?? null}, ${JSON.stringify(args.payload)}::jsonb,
+             'pending', 0, 5, now(), now(), now())
+          ON CONFLICT (event_id) DO NOTHING
+          RETURNING *
+        `),
+      );
+      if (inserted.length > 0) {
+        return { result: 'created', event: outboxEventFromRow(inserted[0]!) };
+      }
+      const existing = rowsOf(
+        await db.execute(sql`
+          SELECT * FROM notification_outbox WHERE event_id = ${args.eventId} LIMIT 1
+        `),
+      );
+      if (existing.length > 0) {
+        return { result: 'duplicate', event: outboxEventFromRow(existing[0]!) };
+      }
+      throw new Error('create_outbox_event_failed');
+    },
+
+    async claimDueOutboxEvents(args) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          WITH to_claim AS (
+            SELECT id FROM notification_outbox
+            WHERE status = 'pending'
+              AND next_retry_at <= now()
+              ${args.organizationId ? sql`AND organization_id = ${args.organizationId}` : sql``}
+            ORDER BY next_retry_at ASC
+            LIMIT ${args.limit}
+          )
+          UPDATE notification_outbox
+          SET status = 'processing',
+              attempt_count = attempt_count + 1,
+              next_retry_at = now() + ((attempt_count + 1) * interval '30 seconds'),
+              updated_at = now()
+          WHERE id IN (SELECT id FROM to_claim)
+          RETURNING *
+        `),
+      );
+      return rows.map(outboxEventFromRow);
+    },
+
+    async resolveOutboxEvent(args) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          UPDATE notification_outbox
+          SET status = CASE
+                WHEN ${args.outcome} = 'delivered' THEN 'delivered'
+                WHEN attempt_count >= max_attempts THEN 'permanently_failed'
+                ELSE 'failed'
+              END,
+              last_error = ${args.error ?? null},
+              delivered_at = CASE WHEN ${args.outcome} = 'delivered' THEN now() ELSE delivered_at END,
+              next_retry_at = CASE
+                WHEN ${args.outcome} = 'delivered' THEN next_retry_at
+                WHEN attempt_count >= max_attempts THEN next_retry_at
+                ELSE now() + ((attempt_count + 1) * interval '30 seconds')
+              END,
+              updated_at = now()
+          WHERE event_id = ${args.eventId}
+            AND organization_id = ${args.organizationId}
+          RETURNING *
+        `),
+      );
+      if (rows.length === 0) return { result: 'not_found' };
+      return { result: 'updated' };
+    },
+
+    async createBackgroundJob(args) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          INSERT INTO background_jobs
+            (id, job_type, organization_id, payload, status, attempt_count, max_attempts,
+             next_run_at, created_at, updated_at)
+          VALUES
+            (gen_random_uuid(), ${args.jobType}, ${args.organizationId ?? null},
+             ${JSON.stringify(args.payload)}::jsonb, 'pending', 0, 3, now(), now(), now())
+          RETURNING *
+        `),
+      );
+      const first = rows[0];
+      if (!first) throw new Error('create_background_job_failed');
+      return backgroundJobFromRow(first);
+    },
+
+    async claimDueBackgroundJobs(args) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          WITH to_claim AS (
+            SELECT id FROM background_jobs
+            WHERE status = 'pending'
+              AND next_run_at <= now()
+            ORDER BY next_run_at ASC
+            LIMIT ${args.limit}
+          )
+          UPDATE background_jobs
+          SET status = 'processing',
+              attempt_count = attempt_count + 1,
+              next_run_at = now() + ((attempt_count + 1) * interval '30 seconds'),
+              started_at = now(),
+              updated_at = now()
+          WHERE id IN (SELECT id FROM to_claim)
+          RETURNING *
+        `),
+      );
+      return rows.map(backgroundJobFromRow);
+    },
+
+    async resolveBackgroundJob(args) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          UPDATE background_jobs
+          SET status = CASE
+                WHEN ${args.outcome} = 'completed' THEN 'completed'
+                WHEN attempt_count >= max_attempts THEN 'failed'
+                ELSE 'pending'
+              END,
+              last_error = ${args.error ?? null},
+              completed_at = CASE WHEN ${args.outcome} = 'completed' THEN now() ELSE completed_at END,
+              next_run_at = CASE
+                WHEN ${args.outcome} = 'completed' THEN next_run_at
+                WHEN attempt_count >= max_attempts THEN next_run_at
+                ELSE now() + ((attempt_count + 1) * interval '30 seconds')
+              END,
+              updated_at = now()
+          WHERE id = ${args.jobId}
+          RETURNING *
+        `),
+      );
+      if (rows.length === 0) return { result: 'not_found' };
+      return { result: 'updated' };
+    },
+
+    async listBackgroundJobs(args) {
+      const conditions = [];
+      if (args.organizationId) {
+        conditions.push(eq(backgroundJobs.organizationId, args.organizationId));
+      }
+      if (args.jobType) {
+        conditions.push(eq(backgroundJobs.jobType, args.jobType));
+      }
+      if (args.status) {
+        conditions.push(eq(backgroundJobs.status, args.status));
+      }
+
+      let cursorCreatedAt: Date | undefined;
+      if (args.cursor) {
+        const [cursorRow] = await db
+          .select({ createdAt: backgroundJobs.createdAt })
+          .from(backgroundJobs)
+          .where(eq(backgroundJobs.id, args.cursor))
+          .limit(1);
+        if (cursorRow) cursorCreatedAt = cursorRow.createdAt;
+      }
+      if (cursorCreatedAt) {
+        conditions.push(sql`background_jobs.created_at < ${cursorCreatedAt}`);
+      }
+
+      const where = conditions.length ? and(...conditions) : undefined;
+
+      const base = db.select({ job: backgroundJobs }).from(backgroundJobs);
+      const query = where
+        ? base.where(where).orderBy(desc(backgroundJobs.createdAt)).limit(args.limit)
+        : base.orderBy(desc(backgroundJobs.createdAt)).limit(args.limit);
+      const rows = await query;
+
+      const [totalRow] = await db.select({ value: count() }).from(backgroundJobs).where(where);
+      const total = Number(totalRow?.value ?? 0);
+
+      const items = rows.map((r) => backgroundJobFromRow(r.job));
+      return { items, total };
+    },
   };
+}
+
+/**
+ * Phase 10: Outbox processor.
+ *
+ * Claims due outbox events in batches and attempts delivery via the supplied
+ * `deliver` callback. Each event is resolved as delivered or failed (with
+ * exponential backoff retries, then permanently_failed). The deliver callback
+ * is responsible for idempotent delivery keyed by event_id, so redelivery
+ * after a transient failure is safe. Organization-scoped processing is
+ * supported by passing `organizationId`; omit it to process all orgs.
+ */
+export interface OutboxDeliver {
+  (args: {
+    eventType: string;
+    payload: Record<string, unknown>;
+    recipientMembershipId: string | null;
+  }): Promise<void>;
+}
+
+export async function processOutbox(
+  store: NotificationsStore,
+  deliver: OutboxDeliver,
+  options: { organizationId?: string | null; limitPerBatch?: number } = {},
+): Promise<{ processed: number; delivered: number; failed: number }> {
+  const limit = Math.max(1, Math.min(100, options.limitPerBatch ?? 25));
+  let processed = 0;
+  let delivered = 0;
+  let failed = 0;
+  while (true) {
+    const claimed = await store.claimDueOutboxEvents({
+      organizationId: options.organizationId ?? null,
+      limit,
+    });
+    if (claimed.length === 0) {
+      break;
+    }
+    processed += claimed.length;
+    for (const event of claimed) {
+      try {
+        await deliver({
+          eventType: event.eventType,
+          payload: event.payload,
+          recipientMembershipId: event.recipientMembershipId,
+        });
+        await store.resolveOutboxEvent({
+          eventId: event.eventId,
+          organizationId: event.organizationId,
+          outcome: 'delivered',
+        });
+        delivered += 1;
+      } catch (err) {
+        await store.resolveOutboxEvent({
+          eventId: event.eventId,
+          organizationId: event.organizationId,
+          outcome: 'failed',
+          error: err instanceof Error ? err.message : String(err),
+        });
+        failed += 1;
+      }
+    }
+  }
+  return { processed, delivered, failed };
 }

@@ -20,6 +20,7 @@ export const readyResponseSchema = z.object({
   timestamp: z.string(),
   checks: z.object({
     database: readinessCheckSchema,
+    migrationCount: z.number().int().nonnegative().nullable().optional(),
     storage: readinessCheckSchema,
   }),
 });

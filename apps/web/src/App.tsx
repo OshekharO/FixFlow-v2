@@ -22,11 +22,13 @@ import ReportsPage from '@/routes/reports/ReportsPage';
 import SuperAdminDashboardPage from '@/routes/super-admin/SuperAdminDashboardPage';
 import SuperAdminOrganizationsPage from '@/routes/super-admin/SuperAdminOrganizationsPage';
 import SuperAdminAuditLogsPage from '@/routes/super-admin/SuperAdminAuditLogsPage';
+import SuperAdminJobsPage from '@/routes/super-admin/SuperAdminJobsPage';
 import OrganizationSettingsPage from '@/routes/settings/OrganizationSettingsPage';
 import OrganizationMembersPage from '@/routes/settings/OrganizationMembersPage';
 import OrganizationRolesPage from '@/routes/settings/OrganizationRolesPage';
 import OrganizationInvitationsPage from '@/routes/settings/OrganizationInvitationsPage';
 import OrganizationAuditLogsPage from '@/routes/settings/OrganizationAuditLogsPage';
+import NotificationPreferencesPage from '@/routes/settings/NotificationPreferencesPage';
 import ForgotPasswordPage from '@/routes/auth/ForgotPasswordPage';
 import LoginPage from '@/routes/auth/LoginPage';
 import RegisterPage from '@/routes/auth/RegisterPage';
@@ -116,6 +118,15 @@ const router = createBrowserRouter([
           {
             path: ROUTES.settingsAuditLogs,
             element: <OrganizationAuditLogsPage />,
+          },
+          {
+            path: ROUTES.settingsNotifications,
+            element: <NotificationPreferencesPage />,
+          },
+          // Phase 10: Platform background jobs (Super Admin)
+          {
+            path: ROUTES.superAdminJobs,
+            element: <SuperAdminJobsPage />,
           },
         ],
       },

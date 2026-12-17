@@ -28,6 +28,10 @@ export const ROUTES = {
   settingsRoles: '/settings/roles',
   settingsAuditLogs: '/settings/audit-logs',
   settingsInvitations: '/settings/invitations',
+  // Phase 10: Notification preferences (tenant-scoped)
+  settingsNotifications: '/settings/notifications',
+  // Phase 10: Platform background jobs (Super Admin)
+  superAdminJobs: '/super-admin/jobs',
 } as const;
 
 /** Concrete detail path for a persisted maintenance request. */

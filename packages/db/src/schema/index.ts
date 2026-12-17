@@ -9,3 +9,4 @@ export * from './assets.js';
 export * from './costs.js';
 export * from './preventive-maintenance.js';
 export * from './automation.js';
+export * from './reliability.js';

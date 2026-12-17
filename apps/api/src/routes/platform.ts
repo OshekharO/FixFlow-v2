@@ -15,8 +15,11 @@ import type { AppEnv } from '../env.js';
 import type { AppDeps } from '../deps.js';
 import { AppError, successBody } from '../lib/errors.js';
 import { getStore, requireAuth, requireSuperAdmin } from '../middleware/auth.js';
+import { getNotificationsStore } from './notifications.js';
+import { processOutbox } from '../services/notifications/store.js';
 import { auditLogToJson, organizationToJson } from '../lib/serialize.js';
 import { clientIp } from '../middleware/rate-limit.js';
+import { backgroundJobListResponseSchema, backgroundJobStatusSchema } from '@fixflow/shared';
 
 /**
  * Phase 9: Platform administration routes (Super Admin only).
@@ -227,6 +230,58 @@ export function platformRoutes(deps: AppDeps) {
         pagination: { page, pageSize, totalItems: total, totalPages },
       },
     });
+  });
+
+  // ---- Background jobs (platform) ----------------------------------------------
+  routes.get('/jobs', async (c) => {
+    const store = getNotificationsStore(deps, c);
+    const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') ?? '50') || 50));
+    const cursor = c.req.query('cursor') ?? null;
+    const status = backgroundJobStatusSchema.safeParse(c.req.query('status'));
+    const result = await store.listBackgroundJobs({
+      jobType: c.req.query('jobType') || null,
+      status: status.success ? status.data : null,
+      limit,
+      cursor,
+    });
+    return c.json(
+      successBody(
+        backgroundJobListResponseSchema.parse({
+          items: result.items,
+          total: result.total,
+        }),
+        c.get('requestId'),
+      ),
+    );
+  });
+
+  // ---- Outbox processing (platform) -------------------------------------------
+  // On-demand trigger for the reliable notification delivery outbox. Claims
+  // due events and attempts delivery; results are reflected in the outbox
+  // status (delivered / failed / permanently_failed). Without a configured
+  // notification provider the deliver callback logs and resolves as delivered
+  // so the pipeline can be exercised end-to-end in dev.
+  routes.post('/outbox/process', async (c) => {
+    const store = getNotificationsStore(deps, c);
+    const { processed, delivered, failed } = await processOutbox(
+      store,
+      async (event: {
+        eventType: string;
+        payload: Record<string, unknown>;
+        recipientMembershipId: string | null;
+      }) => {
+        console.error(
+          JSON.stringify({
+            ts: new Date().toISOString(),
+            event: 'notification_outbox_delivery',
+            eventType: event.eventType,
+            recipientMembershipId: event.recipientMembershipId,
+          }),
+        );
+      },
+      { limitPerBatch: 50 },
+    );
+    return c.json(successBody({ processed, delivered, failed }, c.get('requestId')));
   });
 
   return routes;

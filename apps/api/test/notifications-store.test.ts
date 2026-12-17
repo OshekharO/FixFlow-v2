@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryNotificationsStore } from '../src/services/notifications/memory-store.js';
+import { processOutbox } from '../src/services/notifications/store.js';
 import type { NotificationActor } from '../src/services/notifications/store.js';
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
@@ -279,5 +280,226 @@ describe('MemoryNotificationsStore', () => {
       offset: 0,
     });
     expect(total).toBe(0);
+  });
+
+  describe('notification preferences (memory)', () => {
+    it('getNotificationPreferences returns all types, defaults enabled, mandatory always true', async () => {
+      const store = new MemoryNotificationsStore();
+      const prefs = await store.getNotificationPreferences({
+        organizationId: ORG_ID,
+        membershipId: MEMBERSHIP_ID,
+      });
+      expect(prefs.length).toBeGreaterThan(0);
+      for (const p of prefs) {
+        expect(p.enabled).toBe(true);
+      }
+      const mandatory = prefs.filter((p) =>
+        ['auth.security', 'system.maintenance', 'billing.alert'].includes(p.notificationType),
+      );
+      expect(mandatory.every((p) => p.enabled)).toBe(true);
+    });
+
+    it('updateNotificationPreferences toggles optional types and keeps mandatory enabled', async () => {
+      const store = new MemoryNotificationsStore();
+      const updated = await store.updateNotificationPreferences({
+        organizationId: ORG_ID,
+        membershipId: MEMBERSHIP_ID,
+        preferences: [
+          { notificationType: 'request.assigned', enabled: false },
+          { notificationType: 'auth.security', enabled: false }, // mandatory: forced on
+        ],
+      });
+      const assigned = updated.find((p) => p.notificationType === 'request.assigned');
+      expect(assigned!.enabled).toBe(false);
+      const security = updated.find((p) => p.notificationType === 'auth.security');
+      expect(security!.enabled).toBe(true);
+    });
+
+    it('getNotificationPreferences reflects persisted overrides', async () => {
+      const store = new MemoryNotificationsStore();
+      await store.updateNotificationPreferences({
+        organizationId: ORG_ID,
+        membershipId: MEMBERSHIP_ID,
+        preferences: [{ notificationType: 'work_order.assigned', enabled: false }],
+      });
+      const prefs = await store.getNotificationPreferences({
+        organizationId: ORG_ID,
+        membershipId: MEMBERSHIP_ID,
+      });
+      const wo = prefs.find((p) => p.notificationType === 'work_order.assigned');
+      expect(wo!.enabled).toBe(false);
+    });
+  });
+
+  describe('notification outbox (memory)', () => {
+    it('createOutboxEvent creates and reports duplicates by event_id', async () => {
+      const store = new MemoryNotificationsStore();
+      const first = await store.createOutboxEvent({
+        organizationId: ORG_ID,
+        eventId: 'evt-1',
+        eventType: 'request.assigned',
+        recipientMembershipId: MEMBERSHIP_ID,
+        payload: { requestId: 'req-1' },
+      });
+      expect(first.result).toBe('created');
+      expect(first.event.status).toBe('pending');
+
+      const dup = await store.createOutboxEvent({
+        organizationId: ORG_ID,
+        eventId: 'evt-1',
+        eventType: 'request.assigned',
+        payload: { requestId: 'req-1' },
+      });
+      expect(dup.result).toBe('duplicate');
+      expect(dup.event.eventId).toBe('evt-1');
+    });
+
+    it('claimDueOutboxEvents claims pending events and sets processing', async () => {
+      const store = new MemoryNotificationsStore();
+      await store.createOutboxEvent({
+        organizationId: ORG_ID,
+        eventId: 'evt-1',
+        eventType: 'request.assigned',
+        payload: {},
+      });
+      await store.createOutboxEvent({
+        organizationId: ORG_ID,
+        eventId: 'evt-2',
+        eventType: 'request.status_changed',
+        payload: {},
+      });
+
+      const claimed = await store.claimDueOutboxEvents({
+        organizationId: ORG_ID,
+        limit: 10,
+      });
+      expect(claimed).toHaveLength(2);
+      for (const e of claimed) {
+        expect(e.status).toBe('processing');
+        expect(e.attemptCount).toBe(1);
+      }
+
+      // Second claim returns nothing (already processing).
+      const again = await store.claimDueOutboxEvents({
+        organizationId: ORG_ID,
+        limit: 10,
+      });
+      expect(again).toHaveLength(0);
+    });
+
+    it('resolveOutboxEvent marks delivered and failed', async () => {
+      const store = new MemoryNotificationsStore();
+      await store.createOutboxEvent({
+        organizationId: ORG_ID,
+        eventId: 'evt-1',
+        eventType: 'request.assigned',
+        payload: {},
+      });
+      const [claimed] = await store.claimDueOutboxEvents({
+        organizationId: ORG_ID,
+        limit: 10,
+      });
+
+      await store.resolveOutboxEvent({
+        eventId: claimed!.eventId,
+        organizationId: ORG_ID,
+        outcome: 'delivered',
+      });
+      const delivered = store.outbox.get('evt-1')!;
+      expect(delivered.status).toBe('delivered');
+      expect(delivered.deliveredAt).not.toBeNull();
+    });
+
+    it('processOutbox delivers end-to-end via callback', async () => {
+      const store = new MemoryNotificationsStore();
+      await store.createOutboxEvent({
+        organizationId: ORG_ID,
+        eventId: 'evt-1',
+        eventType: 'request.assigned',
+        recipientMembershipId: MEMBERSHIP_ID,
+        payload: { requestId: 'req-1' },
+      });
+
+      let deliveredEventType: string | null = null;
+      const result = await processOutbox(store, async (event) => {
+        deliveredEventType = event.eventType;
+      });
+
+      expect(result.processed).toBe(1);
+      expect(result.delivered).toBe(1);
+      expect(result.failed).toBe(0);
+      expect(deliveredEventType).toBe('request.assigned');
+      expect(store.outbox.get('evt-1')!.status).toBe('delivered');
+    });
+  });
+
+  describe('background jobs (memory)', () => {
+    it('createBackgroundJob enqueues a pending job', async () => {
+      const store = new MemoryNotificationsStore();
+      const job = await store.createBackgroundJob({
+        jobType: 'sla_sweep',
+        organizationId: ORG_ID,
+        payload: { orgId: ORG_ID },
+      });
+      expect(job.status).toBe('pending');
+      expect(job.jobType).toBe('sla_sweep');
+      expect(job.attemptCount).toBe(0);
+    });
+
+    it('claimDueBackgroundJobs claims due jobs and resolve completes them', async () => {
+      const store = new MemoryNotificationsStore();
+      await store.createBackgroundJob({
+        jobType: 'sla_sweep',
+        organizationId: ORG_ID,
+        payload: {},
+      });
+      await store.createBackgroundJob({
+        jobType: 'outbox_process',
+        payload: {},
+      });
+
+      const claimed = await store.claimDueBackgroundJobs({ limit: 10 });
+      expect(claimed).toHaveLength(2);
+      for (const j of claimed) expect(j.status).toBe('processing');
+
+      const resolved = await store.resolveBackgroundJob({
+        jobId: claimed[0]!.id,
+        outcome: 'completed',
+      });
+      expect(resolved.result).toBe('updated');
+      const job = store.jobs.get(claimed[0]!.id)!;
+      expect(job.status).toBe('completed');
+      expect(job.completedAt).not.toBeNull();
+    });
+
+    it('listBackgroundJobs filters by status and paginates', async () => {
+      const store = new MemoryNotificationsStore();
+      await store.createBackgroundJob({
+        jobType: 'sla_sweep',
+        organizationId: ORG_ID,
+        payload: {},
+      });
+      await store.createBackgroundJob({
+        jobType: 'sla_sweep',
+        organizationId: ORG_ID,
+        payload: {},
+      });
+      await store.createBackgroundJob({
+        jobType: 'outbox_process',
+        organizationId: 'other-org',
+        payload: {},
+      });
+
+      const sla = await store.listBackgroundJobs({
+        organizationId: ORG_ID,
+        jobType: 'sla_sweep',
+        limit: 10,
+      });
+      expect(sla.items).toHaveLength(2);
+      expect(sla.total).toBe(2);
+
+      const all = await store.listBackgroundJobs({ limit: 10 });
+      expect(all.total).toBe(3);
+    });
   });
 });

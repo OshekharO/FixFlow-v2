@@ -7,8 +7,8 @@ import { AppError } from '../lib/errors.js';
  * LIMITATION (documented, ADR-0014): counters live in Worker isolate memory,
  * so they are per-isolate and reset on isolate recycling. This blunts naive
  * brute force but is NOT a globally consistent limiter; production should
- * add Cloudflare WAF/rate-limiting rules at the edge (Phase 9). Better Auth's
- * own limiter shares the same isolate limitation.
+ * add Cloudflare WAF/rate-limiting rules at the edge. Counters are keyed by
+ * an opaque string so callers can scope by IP, tenant, or endpoint group.
  */
 
 export function clientIp(c: Context<AppEnv>): string {
@@ -31,10 +31,19 @@ export interface RateLimitOptions {
   keyPrefix: string;
 }
 
+export interface RateLimitResult {
+  allowed: boolean;
+  /** Requests remaining in the current window (0 when limited). */
+  remaining: number;
+  /** Epoch milliseconds when the current window resets. */
+  resetAt: number;
+  retryAfterSeconds: number;
+}
+
 export function createRateLimiter(options: RateLimitOptions, now: () => number = Date.now) {
   const buckets = new Map<string, Bucket>();
 
-  return async (key: string): Promise<{ allowed: boolean; retryAfterSeconds: number }> => {
+  return async (key: string): Promise<RateLimitResult> => {
     const at = now();
     const bucketKey = `${options.keyPrefix}:${key}`;
     let bucket = buckets.get(bucketKey);
@@ -43,14 +52,26 @@ export function createRateLimiter(options: RateLimitOptions, now: () => number =
       buckets.set(bucketKey, bucket);
     }
     bucket.count += 1;
+    const remaining = Math.max(0, options.limit - bucket.count);
     if (bucket.count > options.limit) {
       return {
         allowed: false,
+        remaining: 0,
+        resetAt: bucket.resetAt,
         retryAfterSeconds: Math.max(1, Math.ceil((bucket.resetAt - at) / 1000)),
       };
     }
-    return { allowed: true, retryAfterSeconds: 0 };
+    return { allowed: true, remaining, resetAt: bucket.resetAt, retryAfterSeconds: 0 };
   };
+}
+
+function rateLimitHeaders(c: Context<AppEnv>, result: RateLimitResult): void {
+  c.header('X-RateLimit-Limit', String(Math.max(0, result.remaining + (result.allowed ? 1 : 0))));
+  c.header('X-RateLimit-Remaining', String(result.remaining));
+  c.header('X-RateLimit-Reset', String(Math.floor(result.resetAt / 1000)));
+  if (!result.allowed) {
+    c.header('Retry-After', String(result.retryAfterSeconds));
+  }
 }
 
 export function authRateLimiter(limitPerMinute: number, now?: () => number) {
@@ -71,8 +92,8 @@ export function authRateLimiter(limitPerMinute: number, now?: () => number) {
       return;
     }
     const result = await limiter(`${clientIp(c)}:${path}`);
+    rateLimitHeaders(c, result);
     if (!result.allowed) {
-      c.header('Retry-After', String(result.retryAfterSeconds));
       throw new AppError('rate_limited', 'Too many attempts. Try again later.', 429);
     }
     await next();
@@ -86,8 +107,8 @@ export function apiRateLimiter(limitPerMinute: number, now?: () => number) {
   );
   return async (c: Context<AppEnv>, next: () => Promise<void>) => {
     const result = await limiter(clientIp(c));
+    rateLimitHeaders(c, result);
     if (!result.allowed) {
-      c.header('Retry-After', String(result.retryAfterSeconds));
       throw new AppError('rate_limited', 'Too many requests. Try again later.', 429);
     }
     await next();
