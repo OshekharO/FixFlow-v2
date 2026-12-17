@@ -60,6 +60,26 @@ function trustedOriginsFromEnv(env: Bindings): string[] {
   return [...origins];
 }
 
+/**
+ * Better Auth builds email-verification links with `callbackURL` defaulting
+ * to the API root ("/"). Clicking such a link verifies the token but then
+ * redirects the browser to the Worker root, which has no route (404). When
+ * the callback is missing or the API root, retarget it to the frontend's
+ * /verify-email page. Explicit callbacks (e.g. the resend flow) are kept.
+ */
+function withSafeVerificationCallback(url: string, env: Bindings): string {
+  if (!env.FRONTEND_URL) return url;
+  try {
+    const parsed = new URL(url);
+    const callback = parsed.searchParams.get('callbackURL');
+    if (callback && callback !== '/') return url;
+    parsed.searchParams.set('callbackURL', `${env.FRONTEND_URL.replace(/\/+$/, '')}/verify-email`);
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
 const userAdditionalFields = {
   platformRole: {
     type: 'string' as const,
@@ -178,7 +198,11 @@ function commonOptions(options: CreateAuthOptions, isTestMemory: boolean) {
         user: { email: string; name?: string };
         url: string;
       }) => {
-        await mailer.sendVerification({ to: user.email, url, userName: user.name });
+        await mailer.sendVerification({
+          to: user.email,
+          url: withSafeVerificationCallback(url, env),
+          userName: user.name,
+        });
       },
       expiresIn: 60 * 60,
     },

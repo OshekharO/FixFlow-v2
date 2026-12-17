@@ -106,11 +106,13 @@ export class CapturingMailer implements AuthMailer {
 
 /** Mailjet Send API v3.1 response shape (minimal subset we care about). */
 interface MailjetResponse {
-  Sent?: Array<{
-    Email: string;
-    MessageUUID: string;
+  Messages?: Array<{
     Status: string;
+    Errors?: Array<{ ErrorCode?: string; ErrorMessage?: string; ErrorIdentifier?: string }>;
+    To?: Array<{ Email: string; MessageUUID?: string; MessageID?: number }>;
   }>;
+  /** Legacy v3.0 success array, kept for compatibility. */
+  Sent?: Array<{ Email: string; MessageUUID: string; Status: string }>;
   ErrorInfo?: string;
   ErrorMessage?: string;
   Status?: number;
@@ -212,10 +214,19 @@ export class MailjetMailer implements AuthMailer {
     }
 
     const data = (await response.json()) as MailjetResponse;
-    if (data.Sent && data.Sent.length > 0) {
-      const failed = data.Sent.filter((s) => s.Status !== 'success');
-      if (failed.length > 0) {
-        throw new Error(`Mailjet send failed: ${failed.map((f) => f.Status).join(', ')}`);
+    // Send API v3.1 returns a Messages array (one entry per message) with a
+    // per-message Status and Errors. Accept the legacy Sent array too.
+    const results = data.Messages ?? data.Sent;
+    if (results && results.length > 0) {
+      const failures = results.filter((r) => r.Status !== 'success');
+      if (failures.length > 0) {
+        const detail = failures
+          .map((f) => {
+            const errs = (f as { Errors?: Array<{ ErrorCode?: string; ErrorMessage?: string }> }).Errors;
+            return errs?.map((e) => `${e.ErrorCode ?? 'error'}: ${e.ErrorMessage ?? 'unknown'}`).join('; ') || f.Status;
+          })
+          .join(' | ');
+        throw new Error(`Mailjet send failed: ${detail}`);
       }
       return;
     }
@@ -246,9 +257,6 @@ export class MailjetMailer implements AuthMailer {
           HTMLPart: args.htmlPart,
           TextPart: args.textPart,
           CustomID: args.customId,
-          Headers: {
-            'X-Mailjet-Campaign': 'fixflow-auth',
-          },
         },
       ],
     };

@@ -267,6 +267,33 @@ describe('Phase 2.1 security verification', () => {
     expect(sessionBody.user?.emailVerified).toBe(true);
   });
 
+  it('retargets the signup verification link to the frontend instead of the API root', async () => {
+    const f = await makeFixture({
+      env: { APP_ENV: 'production', FRONTEND_URL: 'https://fixflow.example.com' },
+    });
+    await f.signUp('Verifier', 'verify-signup@example.com');
+
+    const mail = f.mailer.messages.find((m) => m.kind === 'verification');
+    expect(mail).toBeDefined();
+    const url = new URL(mail!.url);
+    // Regression: Better Auth defaulted callbackURL to the API root ("/"),
+    // which bounced the browser to the Worker root (404) after verifying.
+    expect(url.searchParams.get('callbackURL')).toBe('https://fixflow.example.com/verify-email');
+  });
+
+  it('preserves an explicit verification callbackURL when the frontend is configured', async () => {
+    const f = await makeFixture({ env: { FRONTEND_URL: 'https://fixflow.example.com' } });
+    const user = await f.signUp('Resender', 'resend@example.com');
+    const send = await f.authed(user.cookie, '/api/v1/auth/send-verification-email', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'resend@example.com', callbackURL: `${ORIGIN}/verify-email` }),
+    });
+    expect(send.status).toBe(200);
+    const mail = f.mailer.messages.find((m) => m.kind === 'verification');
+    expect(mail).toBeDefined();
+    expect(new URL(mail!.url).searchParams.get('callbackURL')).toBe(`${ORIGIN}/verify-email`);
+  });
+
   it('isolates member records and audit logs across organizations', async () => {
     const a = await f.signUp('A', 'a@example.com');
     const { orgId: orgA } = await createOrg(f, a.cookie, 'Org A');
