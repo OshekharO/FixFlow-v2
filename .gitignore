@@ -27,3 +27,8 @@ test-results/
 # Drizzle local scratch (migrations in packages/db/drizzle ARE committed)
 *.local.sql
 dump.sql
+
+# Smoke test scratch (contains session cookies — never commit)
+cookie.txt
+smoke-*.json
+test-*.ps1

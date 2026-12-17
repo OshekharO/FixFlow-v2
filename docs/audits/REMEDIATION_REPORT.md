@@ -35,6 +35,23 @@ ALTER TABLE "assets" ALTER COLUMN "purchase_cost" TYPE numeric USING "purchase_c
 ```
 **Impact:** Must be applied to production Neon DB to fix the assets 500 error. Cannot be applied autonomously — requires user action via Neon MCP or console.
 
+### 5. Analytics endpoints fixed — NOT IN parameterization and date_trunc field
+
+**File:** `apps/api/src/routes/analytics.ts`
+**Problem:** All 6 analytics endpoints (`/overview`, `/requests`, `/work-orders`, `/sla`, `/costs`, `/assets`) returned HTTP 500 on production. Two root causes:
+1. The `NOT IN` clause used a pre-quoted string constant (`"'verified_closed', 'cancelled'"`) that Drizzle parameterized as a single value (`$2`), producing invalid SQL `NOT IN ($2)`.
+2. The `bucketExpression` helper used `date_trunc(${trunc}, ${col})` where `trunc` was a bound parameter — PostgreSQL's `date_trunc` requires the field as a literal keyword, not a parameter.
+
+**Fix:** Replaced the string constant with a `sql` template containing literal status values (`sql\`('verified_closed', 'cancelled')\``), and changed `bucketExpression` to use `sql.raw(\`'${trunc}'\`)` for the date_trunc field. Also changed `orderBy(desc(sql\`count()\`))` to `orderBy(desc(count()))` on the assets report.
+
+**Impact:** All 6 analytics endpoints now return HTTP 200 on production. All 18 analytics tests (2 test files) pass.
+
+### 6. Error handler debug output removed
+
+**File:** `apps/api/src/index.ts`
+**Problem:** Temporarily added error message exposure for diagnosis; reverted to generic 500 response for production.
+**Impact:** None — production error responses remain generic with full server-side logging.
+
 ## Test Results
 
 | Suite | Status | Tests |
@@ -56,7 +73,8 @@ Tested against https://fixflow-api.serverio.workers.dev with account omeepd007@g
 | Authentication | POST /auth/sign-in/email, GET /me | PASS |
 | Organizations | GET /organizations, GET /organization/members, GET /organization/audit | PASS |
 | Work orders | GET /work-orders | PASS |
-| Assets | GET /assets, GET /assets/categories | **FAIL** 500 |
+| Assets | GET /assets, GET /assets/categories | PASS (after migration 0012 + asset pages fix) |
+| Analytics | GET /analytics/{overview,requests,work-orders,sla,costs,assets} | PASS (after NOT IN + date_trunc fixes) |
 | Facilities | No separate route | N/A |
 | Users | No separate route | N/A |
 
@@ -64,25 +82,15 @@ Tested against https://fixflow-api.serverio.workers.dev with account omeepd007@g
 
 ### High Priority
 
-1. **Apply migration 0012 to production Neon DB**
-   - File: `packages/db/drizzle/0012_fix_asset_schema_drift.sql`
-   - Adds missing `version` column to `assets`, `asset_categories`, `maintenance_categories`
-   - Changes `purchase_cost` from `text` to `numeric` on `assets`
-   - Method: Use `Neon_prepare_database_migration` + `Neon_complete_database_migration` via Neon MCP, or apply manually in Neon console
-   - Without this, the assets module returns 500 on all endpoints
-
-2. **Set FRONTEND_URL secret in production Worker**
-   - The production Worker needs `FRONTEND_URL` set to `https://fixflow-v2-a75.pages.dev` for CORS and redirect URLs
-   - Currently not configured in production Worker environment
-   - Method: `wrangler secret put FRONTEND_URL` or Neon/Cloudflare dashboard
+1. **Set FRONTEND_URL secret in production Worker** — DONE via `wrangler.toml` `[env.production.vars]` but requires `wrangler deploy` to apply (already deployed with the analytics fixes).
+2. **Test remaining modules live** (locations, requests, technicians, PM, automation, notifications, platform)
 
 ### Medium Priority
 
-3. **Test remaining modules live** (locations, requests, technicians, PM, automation, notifications, analytics, platform)
-4. **Verify email verification flow end-to-end** (sign-up → verification email → sign-in)
-5. **Test invitation acceptance flow** (GET/POST /invitations/:id — moved off tenantRoutes for unauthenticated access)
+3. **Verify email verification flow end-to-end** (sign-up → verification email → sign-in)
+4. **Test invitation acceptance flow** (GET/POST /invitations/:id — moved off tenantRoutes for unauthenticated access)
 
 ### Low Priority
 
-6. **Confirm `/api/v1/organizations` POST works** (400 received during testing may be test harness JSON escaping issue, not API bug)
-7. **Review `/api/v1/health` route** (returns 404 on production — may need route registration)
+5. **Confirm `/api/v1/organizations` POST works** (400 received during testing may be test harness JSON escaping issue, not API bug)
+6. **Review `/api/v1/health` route** (returns 404 on production — may need route registration)

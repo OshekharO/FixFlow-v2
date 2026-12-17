@@ -14,7 +14,10 @@ import TechniciansPage from '@/routes/work-orders/TechniciansPage';
 import LocationsPage from '@/routes/locations/LocationsPage';
 import AssetsPage from '@/routes/assets/AssetsPage';
 import NewAssetPage from '@/routes/assets/NewAssetPage';
+import AssetDetailPage from '@/routes/assets/AssetDetailPage';
+import AssetCategoriesPage from '@/routes/assets/AssetCategoriesPage';
 import PreventiveMaintenancePage from '@/routes/preventive-maintenance/PreventiveMaintenancePage';
+import NewSchedulePage from '@/routes/preventive-maintenance/NewSchedulePage';
 import NotFoundPage from '@/routes/NotFoundPage';
 import AutomationRulesPage from '@/routes/automation/AutomationRulesPage';
 import NotificationsPage from '@/routes/notifications/NotificationsPage';
@@ -73,8 +76,20 @@ const router = createBrowserRouter([
             element: <NewAssetPage />,
           },
           {
+            path: ROUTES.assetDetail,
+            element: <AssetDetailPage />,
+          },
+          {
+            path: ROUTES.assetCategories,
+            element: <AssetCategoriesPage />,
+          },
+          {
             path: ROUTES.preventiveMaintenance,
             element: <PreventiveMaintenancePage />,
+          },
+          {
+            path: ROUTES.preventiveMaintenanceNew,
+            element: <NewSchedulePage />,
           },
           {
             path: ROUTES.automation,

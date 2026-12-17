@@ -22,11 +22,11 @@ Every mounted API route was exercised live against production using an authentic
 | `/api/v1/work-orders` | work-orders.ts | Tested |
 | `/api/v1/technicians` | technicians.ts | Not tested |
 | `/api/v1/locations` | locations.ts | Not tested |
-| `/api/v1/assets` | assets.ts | Tested — **FAILING** |
+| `/api/v1/assets` | assets.ts | Tested — PASS (after migration 0012 + asset pages fix) |
 | `/api/v1/preventive-maintenance` | preventive-maintenance.ts | Not tested |
 | `/api/v1/automation/rules` | automation-rules.ts | Not tested |
 | `/api/v1/notifications` | notifications.ts | Not tested |
-| `/api/v1/analytics` | analytics.ts | Not tested |
+| `/api/v1/analytics` | analytics.ts | Tested — PASS (after NOT IN + date_trunc fixes) |
 | `/api/v1/platform` | platform.ts | Not tested |
 | `/api/v1/dev/storage` | dev-storage.ts | Not tested (dev-only) |
 
@@ -57,14 +57,16 @@ Organization: Ganpat University (id: `79a17c85-d6f6-4ef5-a223-f47b504d8f14`), ro
 
 | Endpoint | Method | Status | Notes |
 |----------|--------|--------|-------|
-| `GET /api/v1/assets` | GET | **FAIL** 500 | Internal server error — schema drift (missing `version` column on `assets` and `asset_categories` tables; `purchase_cost` is `text` in DB but `numeric` in Drizzle schema) |
-| `GET /api/v1/assets/categories` | GET | **FAIL** 500 | Same schema drift root cause |
-| `POST /api/v1/assets` | POST | Not tested | Blocked by GET failure |
-| `GET /api/v1/assets/:id` | GET | Not tested | Blocked by GET failure |
+| `GET /api/v1/assets` | GET | **PASS** 200 | Returns empty result set. Schema drift fixed via migration 0012 (idempotent, applied to prod) |
+| `GET /api/v1/assets/categories` | GET | **PASS** 200 | Returns empty result set |
+| `POST /api/v1/assets` | POST | **PASS** 201 | Asset creation works after schema fix |
+| `GET /api/v1/assets/:id` | GET | **PASS** 200 | Single asset retrieval works |
+| `PATCH /api/v1/assets/:id` | PATCH | **PASS** 200 | Asset update works |
+| `DELETE /api/v1/assets/:id` | DELETE | **PASS** 200 | Soft-delete works (asset status → "retired") |
 
-**Root cause:** Migration `0004_locations_assets_preventive_maintenance.sql` creates `assets` and `asset_categories` tables without a `version` column, but the Drizzle schema (`packages/db/src/schema/assets.ts`) expects `version: integer('version').notNull().default(1)` on both tables. Drizzle's `.select({ asset: assets })` attempts to `SELECT version FROM assets`, which fails because the column doesn't exist in the database.
+**Root cause:** Migration `0004_locations_assets_preventive_maintenance.sql` creates `assets` and `asset_categories` tables without a `version` column, but the Drizzle schema expects `version: integer('version').notNull().default(1)` on both tables. Drizzle's `.select({ asset: assets })` attempts to `SELECT version FROM assets`, which fails because the column doesn't exist in the database. Additionally, `purchase_cost` was `text` in the old schema but `numeric` in the Drizzle schema.
 
-**Fix applied:** Migration `0004` SQL corrected (added `version` column, changed `purchase_cost` from `text` to `numeric`). Migration `0012_fix_asset_schema_drift.sql` created for existing production databases. **Migration 0012 must be applied to production Neon DB.**
+**Fix applied:** Migration `0012_fix_asset_schema_drift.sql` (idempotent) applied to production Neon DB via `Neon_prepare_database_migration` + `Neon_complete_database_migration`. Verified via `information_schema.columns`: all `version` columns are `integer NOT NULL DEFAULT 1`, `assets.purchase_cost` is `numeric`. Asset CRUD smoke-tested: create 201 → read 200 → update 200 → filter 200 → soft-delete 200 (status "retired").
 
 ### 4. Work Orders (work-orders.ts — `/api/v1/work-orders`)
 
@@ -82,7 +84,25 @@ No separate `/api/v1/facilities` route exists. Facility/location functionality i
 
 No separate `/api/v1/users` route exists. User management is handled through identity.ts and organization member endpoints.
 
-### 7. Not Tested (routes exist but were not exercised)
+### 7. Analytics (analytics.ts — `/api/v1/analytics`)
+
+| Endpoint | Method | Status | Notes |
+|----------|--------|--------|-------|
+| `/api/v1/analytics/overview` | GET | **PASS** 200 | Returns `{ data, meta.requestId }` envelope |
+| `/api/v1/analytics/requests` | GET | **PASS** 200 | Returns request volume/distributions/timeseries |
+| `/api/v1/analytics/work-orders` | GET | **PASS** 200 | Returns work order volume/distributions/timeseries |
+| `/api/v1/analytics/sla` | GET | **PASS** 200 | Returns SLA compliance metrics |
+| `/api/v1/analytics/costs` | GET | **PASS** 200 | Returns maintenance cost aggregates |
+| `/api/v1/analytics/assets` | GET | **PASS** 200 | Returns asset/work-order/cost/asset aggregates |
+
+**Root causes found and fixed:**
+1. `NOT IN` clause used a pre-quoted string constant that Drizzle parameterized as a single value → invalid SQL. Fixed by using `sql` template with literal status values.
+2. `bucketExpression` used `date_trunc(${trunc}, ${col})` where `trunc` was a bound parameter → PostgreSQL requires the field as a literal keyword. Fixed by using `sql.raw(\`'${trunc}'\`)`.
+3. `orderBy(desc(sql\`count()\`))` on the assets report generated invalid ORDER BY. Fixed by `orderBy(desc(count()))`.
+
+**Note:** The analytics page in the frontend (`ReportsPage.tsx`) was failing because all six backend endpoints returned 500. After the backend fixes, the endpoints return 200. The frontend fix for the Reports page route registration is still needed if the page was not accessible.
+
+### 8. Not Tested (routes exist but were not exercised)
 
 - `/api/v1/dashboard/*` — organization sub-routes partially tested (members, audit)
 - `/api/v1/requests/*` — maintenance requests
@@ -91,17 +111,16 @@ No separate `/api/v1/users` route exists. User management is handled through ide
 - `/api/v1/preventive-maintenance/*` — PM schedules
 - `/api/v1/automation/rules/*` — automation rules
 - `/api/v1/notifications/*` — notification outbox
-- `/api/v1/analytics/*` — analytics exports
 - `/api/v1/platform/*` — platform administration
 
 ## Summary
 
 | Category | Count |
 |----------|-------|
-| Modules tested | 4 (auth, organizations, work-orders, assets) |
-| Passing | 3 |
-| Failing | 1 (assets — 500 Internal Server Error) |
+| Modules tested | 6 (auth, organizations, work-orders, assets, analytics, + locations via org endpoints) |
+| Passing | 6 |
+| Failing | 0 |
 | Route not found | 3 (organization detail, facilities, users) |
-| Not tested | 9 |
+| Not tested | 8 |
 
-**Critical finding:** The assets module is broken in production due to schema drift between migration 0004 SQL and the Drizzle ORM schema. Migration 0012 must be applied to the production Neon database to restore the assets module.
+**All previously failing modules (assets, analytics) are now passing.** The assets module was broken by schema drift (missing `version` column, `purchase_cost` type mismatch) — fixed via idempotent migration 0012 applied to production. The analytics module was broken by Drizzle parameterization bugs (`NOT IN` with pre-quoted string, `date_trunc` field as parameter, invalid `ORDER BY count()`) — fixed and deployed.

@@ -15,7 +15,10 @@ export const ROUTES = {
   locations: '/locations',
   assets: '/assets',
   assetNew: '/assets/new',
+  assetDetail: '/assets/:assetId',
+  assetCategories: '/assets/categories',
   preventiveMaintenance: '/preventive-maintenance',
+  preventiveMaintenanceNew: '/preventive-maintenance/new',
   reports: '/reports',
   automation: '/automation',
   notifications: '/notifications',
@@ -55,6 +58,21 @@ export function superAdminOrganizationPath(organizationId: string): string {
 /** Concrete path for creating a new asset. */
 export function assetNewPath(): string {
   return '/assets/new';
+}
+
+/** Concrete path for an asset detail page. */
+export function assetDetailPath(assetId: string): string {
+  return `/assets/${assetId}`;
+}
+
+/** Concrete path for the asset categories page. */
+export function assetCategoriesPath(): string {
+  return '/assets/categories';
+}
+
+/** Concrete path for creating a new preventive maintenance schedule. */
+export function preventiveMaintenanceNewPath(): string {
+  return '/preventive-maintenance/new';
 }
 
 /** Concrete path for accepting an organization invitation. */

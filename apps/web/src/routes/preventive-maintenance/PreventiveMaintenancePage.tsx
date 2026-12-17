@@ -20,7 +20,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input, selectClassName } from '@/components/ui/input';
 import { fetchData, mutateData } from '@/lib/api';
-import { ROUTES } from '@/lib/routes';
+import { ROUTES, preventiveMaintenanceNewPath } from '@/lib/routes';
 import { useSession } from '@/lib/session';
 
 const PAGE_SIZE = 20;
@@ -205,7 +205,7 @@ export default function PreventiveMaintenancePage() {
           </Button>
           {canManage ? (
             <Button asChild>
-              <Link to={ROUTES.preventiveMaintenance}>
+              <Link to={preventiveMaintenanceNewPath()}>
                 <Plus aria-hidden />
                 New schedule
               </Link>

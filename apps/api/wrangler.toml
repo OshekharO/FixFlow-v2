@@ -30,5 +30,6 @@ workers_dev = true
 APP_ENV = "production"
 LOG_LEVEL = "info"
 CORS_ORIGINS = "https://fixflow-v2-a75.pages.dev"
+FRONTEND_URL = "https://fixflow-v2-a75.pages.dev"
 STORAGE_BUCKET = "fixflow-attachments"
 AWS_REGION = "us-east-2"

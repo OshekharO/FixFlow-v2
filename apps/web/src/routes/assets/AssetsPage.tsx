@@ -15,7 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input, selectClassName } from '@/components/ui/input';
 import { fetchData } from '@/lib/api';
-import { ROUTES, assetNewPath } from '@/lib/routes';
+import { ROUTES, assetNewPath, assetCategoriesPath, assetDetailPath } from '@/lib/routes';
 import { useSession } from '@/lib/session';
 
 const PAGE_SIZE = 20;
@@ -128,7 +128,7 @@ export default function AssetsPage() {
         <div className="flex items-center gap-2">
           {categories && canManage ? (
             <Button asChild>
-              <Link to={ROUTES.assets}>
+              <Link to={assetCategoriesPath()}>
                 <Package aria-hidden />
                 Asset categories
               </Link>
@@ -241,7 +241,10 @@ export default function AssetsPage() {
           <ul className="min-w-0 divide-y divide-border border-y border-border" aria-label="Assets">
             {data.items.map((asset) => (
               <li key={asset.id}>
-                <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 py-3 hover:text-primary">
+                <Link
+                  to={assetDetailPath(asset.id)}
+                  className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 py-3 hover:text-primary hover:bg-surface-hover transition-colors"
+                >
                   <Badge tone={badgeTone(ASSET_STATUS_TONES[asset.status])}>
                     {ASSET_STATUS_LABELS[asset.status]}
                   </Badge>
@@ -255,7 +258,7 @@ export default function AssetsPage() {
                   {asset.categoryName && (
                     <span className="text-xs text-text-muted">{asset.categoryName}</span>
                   )}
-                </div>
+                </Link>
                 <p className="min-w-0 truncate pb-3 text-xs text-text-muted">
                   {asset.locationName ?? 'No location assigned'} · {asset.manufacturer ?? ''}{' '}
                   {asset.model ?? ''} ·{' '}

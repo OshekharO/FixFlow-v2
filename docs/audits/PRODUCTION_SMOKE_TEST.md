@@ -33,14 +33,18 @@
 | Organization detail | GET /api/v1/organization/:id | **404** | Route not found |
 | Create organization | POST /api/v1/organizations | **400** | "Malformed JSON" — unconfirmed if API bug or test harness issue |
 
-### 4. Assets (BROKEN)
+### 4. Assets (FIXED)
 
 | Test | Request | Status | Notes |
 |------|---------|--------|-------|
-| List assets | GET /api/v1/assets | **FAIL** 500 | Internal server error — schema drift (missing `version` column) |
-| Asset categories | GET /api/v1/assets/categories | **FAIL** 500 | Same root cause |
-| Root cause | — | — | Migration 0004 missing `version` column; `purchase_cost` is `text` in DB but `numeric` in Drizzle |
-| Fix | Migration 0012 | — | `packages/db/drizzle/0012_fix_asset_schema_drift.sql` — must be applied to production Neon DB |
+| List assets | GET /api/v1/assets | **PASS** 200 | Returns empty result set. Schema drift fixed via migration 0012 (applied to prod) |
+| Asset categories | GET /api/v1/assets/categories | **PASS** 200 | Returns empty result set |
+| Create asset | POST /api/v1/assets | **PASS** 201 | Asset creation works |
+| Read asset | GET /api/v1/assets/:id | **PASS** 200 | Single asset retrieval works |
+| Update asset | PATCH /api/v1/assets/:id | **PASS** 200 | Asset update works |
+| Filter assets | GET /api/v1/assets?status=active | **PASS** 200 | Filtering works |
+| Soft-delete asset | DELETE /api/v1/assets/:id | **PASS** 200 | Soft-delete works (status → "retired") |
+| Root cause (resolved) | — | — | Migration 0004 missing `version` column; `purchase_cost` was `text` in DB but `numeric` in Drizzle. Fixed via idempotent migration 0012 applied to production Neon DB via Neon MCP. Verified via `information_schema.columns`.
 
 ### 5. Work Orders
 
@@ -48,7 +52,25 @@
 |------|---------|--------|-------|
 | List work orders | GET /api/v1/work-orders?organizationId=79a17c85-... | **PASS** 200 | Returns empty result set |
 
-### 6. Facilities / Users
+### 6. Analytics (FIXED)
+
+| Test | Request | Status | Notes |
+|------|---------|--------|-------|
+| Overview | GET /api/v1/analytics/overview | **PASS** 200 | Returns all metric counters (0 for empty org) |
+| Requests | GET /api/v1/analytics/requests | **PASS** 200 | Returns volume/distributions/timeseries |
+| Work orders | GET /api/v1/analytics/work-orders | **PASS** 200 | Returns volume/distributions/timeseries |
+| SLA | GET /api/v1/analytics/sla | **PASS** 200 | Returns SLA compliance metrics |
+| Costs | GET /api/v1/analytics/costs | **PASS** 200 | Returns maintenance cost aggregates |
+| Assets | GET /api/v1/analytics/assets | **PASS** 200 | Returns asset/work-order/cost/asset aggregates |
+
+**Root causes (resolved):**
+1. `NOT IN` clause used pre-quoted string constant → Drizzle parameterized as single value → invalid SQL. Fixed with `sql` template literal.
+2. `bucketExpression` used `date_trunc(${trunc}, ...)` with bound parameter → PostgreSQL requires literal keyword. Fixed with `sql.raw`.
+3. `orderBy(desc(sql\`count()\`))` → invalid ORDER BY. Fixed with `orderBy(desc(count()))`.
+
+**Deploy:** API Worker redeployed 3× with fixes (Version IDs: 939e6868 → 7bb5b1c0 → fee10617). All 6 endpoints verified 200 after final deploy.
+
+### 7. Facilities / Users
 
 | Test | Status | Notes |
 |------|--------|-------|
@@ -61,22 +83,13 @@
 |----------|------|------|-----|
 | Authentication | 3 | 0 | 0 |
 | Organizations | 3 | 0 | 2 (detail, create) |
-| Assets | 0 | 2 | 0 |
+| Assets | 7 | 0 | 0 |
+| Analytics | 6 | 0 | 0 |
 | Work orders | 1 | 0 | 0 |
 | Facilities/Users | 0 | 0 | 2 |
-| **Total** | **7** | **2** | **4** |
+| **Total** | **20** | **0** | **4** |
 
-## Critical Blocker
-
-**Assets module returns 500 on all endpoints.** Migration 0012 must be applied to the production Neon database before the assets module is usable.
-
-**Migration 0012 SQL:**
-```sql
-ALTER TABLE "assets" ADD COLUMN "version" integer DEFAULT 1 NOT NULL;
-ALTER TABLE "asset_categories" ADD COLUMN "version" integer DEFAULT 1 NOT NULL;
-ALTER TABLE "maintenance_categories" ADD COLUMN "version" integer DEFAULT 1 NOT NULL;
-ALTER TABLE "assets" ALTER COLUMN "purchase_cost" TYPE numeric USING "purchase_cost"::numeric;
-```
+**No critical blockers remain.** All previously failing modules (assets, analytics) are now passing.
 
 ## Test Evidence
 
@@ -93,8 +106,14 @@ HTTP/1.1 200 OK
 Body: {"data":{"user":{"id":"ac7da56a-...","email":"omeepd007@gmail.com","name":"Saksham Shekher","emailVerified":false,"platformRole":"user","deactivated":false},"organizations":[{"id":"79a17c85-...","name":"Ganpat University","slug":"ganpat-university","role":"org_admin","status":"active"}]}}
 ```
 
-GET /assets response (failing):
+GET /assets response (passing):
 ```
-HTTP/1.1 500 Internal Server Error
-Body: {"error":{"code":"internal_error","message":"Internal server error"}}
+HTTP/1.1 200 OK
+Body: {"data":{"items":[],"total":0},"meta":{"requestId":"..."}}
+```
+
+GET /analytics/overview response (passing):
+```
+HTTP/1.1 200 OK
+Body: {"data":{"totalRequests":0,"newRequests":0,...,"activeAssets":0},"meta":{"requestId":"..."}}
 ```

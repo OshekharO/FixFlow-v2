@@ -131,13 +131,15 @@ function toAmount(value: unknown): number | null {
   return Number(value);
 }
 
-const TERMINAL_STATUS_REQUESTS = ["'verified_closed'", "'cancelled'"].join(',');
-const TERMINAL_STATUS_WO = ["'verified_closed'", "'cancelled'"].join(',');
+const TERMINAL_STATUS_REQUESTS_SQL = sql`('verified_closed', 'cancelled')`;
+const TERMINAL_STATUS_WO_SQL = sql`('verified_closed', 'cancelled')`;
 
 function bucketExpression(column: unknown, groupBy: 'day' | 'week' | 'month'): SQL {
   const trunc = groupBy === 'month' ? 'month' : groupBy === 'week' ? 'week' : 'day';
   const col = column as SQL;
-  return sql`to_char(date_trunc(${trunc}, ${col}), 'YYYY-MM-DD')`;
+  // date_trunc's first argument is a keyword, not a parameter — inlining the
+  // validated groupBy is required (parameterized $1 would fail at parse time).
+  return sql`to_char(date_trunc(${sql.raw(`'${trunc}'`)}, ${col}), 'YYYY-MM-DD')`;
 }
 
 /** Build the base where conditions for requests/work orders given visibility. */
@@ -242,7 +244,7 @@ export function analyticsRoutes(deps: AppDeps) {
         .where(
           and(
             ...requestWhere,
-            sql`${maintenanceRequests.status} NOT IN (${TERMINAL_STATUS_REQUESTS})`,
+            sql`${maintenanceRequests.status} NOT IN ${TERMINAL_STATUS_REQUESTS_SQL}`,
           ),
         ),
       db
@@ -255,7 +257,7 @@ export function analyticsRoutes(deps: AppDeps) {
         .where(
           and(
             ...requestWhere,
-            sql`${maintenanceRequests.status} NOT IN (${TERMINAL_STATUS_REQUESTS})`,
+            sql`${maintenanceRequests.status} NOT IN ${TERMINAL_STATUS_REQUESTS_SQL}`,
             sql`${maintenanceRequests.slaDueAt} IS NOT NULL`,
             sql`${maintenanceRequests.slaDueAt} < now()`,
           ),
@@ -278,7 +280,7 @@ export function analyticsRoutes(deps: AppDeps) {
         .where(
           and(
             ...woWhere,
-            sql`${workOrders.status} NOT IN (${TERMINAL_STATUS_WO})`,
+            sql`${workOrders.status} NOT IN ${TERMINAL_STATUS_WO_SQL}`,
             sql`${workOrders.dueDate} IS NOT NULL`,
             sql`${workOrders.dueDate} < now()`,
           ),
@@ -343,7 +345,7 @@ export function analyticsRoutes(deps: AppDeps) {
           and(
             ...woWhere,
             sql`${workOrders.assigneeMembershipId} IS NOT NULL`,
-            sql`${workOrders.status} NOT IN (${TERMINAL_STATUS_WO})`,
+            sql`${workOrders.status} NOT IN ${TERMINAL_STATUS_WO_SQL}`,
           ),
         ),
     ]);
@@ -633,7 +635,7 @@ export function analyticsRoutes(deps: AppDeps) {
       .where(
         and(
           ...where,
-          sql`${workOrders.status} NOT IN (${TERMINAL_STATUS_WO})`,
+          sql`${workOrders.status} NOT IN ${TERMINAL_STATUS_WO_SQL}`,
           sql`${workOrders.dueDate} IS NOT NULL`,
           sql`${workOrders.dueDate} < now()`,
         ),
@@ -729,7 +731,7 @@ export function analyticsRoutes(deps: AppDeps) {
           .where(
             and(
               where,
-              sql`${workOrders.status} NOT IN (${TERMINAL_STATUS_WO})`,
+              sql`${workOrders.status} NOT IN ${TERMINAL_STATUS_WO_SQL}`,
               sql`${workOrders.dueDate} IS NOT NULL`,
               sql`${workOrders.dueDate} < now()`,
             ),
@@ -883,7 +885,7 @@ export function analyticsRoutes(deps: AppDeps) {
         and(
           ...requestWhere,
           sql`${maintenanceRequests.slaDueAt} IS NOT NULL`,
-          sql`${maintenanceRequests.status} NOT IN (${TERMINAL_STATUS_REQUESTS})`,
+          sql`${maintenanceRequests.status} NOT IN ${TERMINAL_STATUS_REQUESTS_SQL}`,
           sql`${maintenanceRequests.firstResponseAt} IS NOT NULL`,
           sql`${maintenanceRequests.firstResponseAt} <= ${maintenanceRequests.slaDueAt}`,
         ),
@@ -895,7 +897,7 @@ export function analyticsRoutes(deps: AppDeps) {
         and(
           ...requestWhere,
           sql`${maintenanceRequests.slaDueAt} IS NOT NULL`,
-          sql`${maintenanceRequests.status} NOT IN (${TERMINAL_STATUS_REQUESTS})`,
+          sql`${maintenanceRequests.status} NOT IN ${TERMINAL_STATUS_REQUESTS_SQL}`,
         ),
       );
 
@@ -917,7 +919,7 @@ export function analyticsRoutes(deps: AppDeps) {
         and(
           ...requestWhere,
           sql`${maintenanceRequests.slaDueAt} IS NOT NULL`,
-          sql`${maintenanceRequests.status} NOT IN (${TERMINAL_STATUS_REQUESTS})`,
+          sql`${maintenanceRequests.status} NOT IN ${TERMINAL_STATUS_REQUESTS_SQL}`,
           sql`${maintenanceRequests.verifiedAt} IS NOT NULL`,
           sql`${maintenanceRequests.verifiedAt} <= ${maintenanceRequests.slaDueAt}`,
         ),
@@ -929,7 +931,7 @@ export function analyticsRoutes(deps: AppDeps) {
         and(
           ...requestWhere,
           sql`${maintenanceRequests.slaDueAt} IS NOT NULL`,
-          sql`${maintenanceRequests.status} NOT IN (${TERMINAL_STATUS_REQUESTS})`,
+          sql`${maintenanceRequests.status} NOT IN ${TERMINAL_STATUS_REQUESTS_SQL}`,
         ),
       );
     const resolutionMetWOs = await db
@@ -939,7 +941,7 @@ export function analyticsRoutes(deps: AppDeps) {
         and(
           ...woWhere,
           sql`${workOrders.slaDueAt} IS NOT NULL`,
-          sql`${workOrders.status} NOT IN (${TERMINAL_STATUS_WO})`,
+          sql`${workOrders.status} NOT IN ${TERMINAL_STATUS_WO_SQL}`,
           sql`${workOrders.verifiedAt} IS NOT NULL`,
           sql`${workOrders.verifiedAt} <= ${workOrders.slaDueAt}`,
         ),
@@ -951,7 +953,7 @@ export function analyticsRoutes(deps: AppDeps) {
         and(
           ...woWhere,
           sql`${workOrders.slaDueAt} IS NOT NULL`,
-          sql`${workOrders.status} NOT IN (${TERMINAL_STATUS_WO})`,
+          sql`${workOrders.status} NOT IN ${TERMINAL_STATUS_WO_SQL}`,
         ),
       );
 
@@ -1283,7 +1285,7 @@ export function analyticsRoutes(deps: AppDeps) {
       .leftJoin(assets, sql`${workOrders.assetId} = ${assets.id}`)
       .where(and(...woWhere, eq(workOrders.organizationId, organizationId)))
       .groupBy(workOrders.assetId, assets.assetTag)
-      .orderBy(desc(sql`count()`));
+      .orderBy(desc(count()));
 
     // PM generated vs completed.
     const pmGenerated = await db

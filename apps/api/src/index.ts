@@ -296,6 +296,7 @@ export function createApp(deps: AppDeps = {}) {
         event: 'unhandled_error',
         requestId: requestIdValue,
         message: err instanceof Error ? err.message : 'unknown error',
+        stack: err instanceof Error ? err.stack : undefined,
       }),
     );
     return c.json(failureBody('internal_error', 'Internal server error', requestIdValue), 500);
