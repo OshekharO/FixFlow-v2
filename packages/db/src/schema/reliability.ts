@@ -50,9 +50,10 @@ export const notificationPreferences = pgTable(
       .$onUpdate(() => new Date()),
   },
   (table) => [
-    uniqueIndex(
-      'notification_preferences_membership_type_unique',
-    ).on(table.membershipId, table.notificationType),
+    uniqueIndex('notification_preferences_membership_type_unique').on(
+      table.membershipId,
+      table.notificationType,
+    ),
     index('notification_preferences_org_membership_idx').on(
       table.organizationId,
       table.membershipId,
@@ -80,9 +81,7 @@ export const notificationOutbox = pgTable(
       .$type<'pending' | 'processing' | 'delivered' | 'failed' | 'permanently_failed'>(),
     attemptCount: integer('attempt_count').notNull().default(0),
     maxAttempts: integer('max_attempts').notNull().default(5),
-    nextRetryAt: timestamp('next_retry_at', { withTimezone: true })
-      .notNull()
-      .defaultNow(),
+    nextRetryAt: timestamp('next_retry_at', { withTimezone: true }).notNull().defaultNow(),
     lastError: text('last_error'),
     deliveredAt: timestamp('delivered_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -92,14 +91,8 @@ export const notificationOutbox = pgTable(
       .$onUpdate(() => new Date()),
   },
   (table) => [
-    index('notification_outbox_status_next_retry_idx').on(
-      table.status,
-      table.nextRetryAt,
-    ),
-    index('notification_outbox_org_status_idx').on(
-      table.organizationId,
-      table.status,
-    ),
+    index('notification_outbox_status_next_retry_idx').on(table.status, table.nextRetryAt),
+    index('notification_outbox_org_status_idx').on(table.organizationId, table.status),
     index('notification_outbox_event_id_idx').on(table.eventId),
   ],
 );
@@ -119,9 +112,7 @@ export const backgroundJobs = pgTable(
     payload: jsonb('payload').notNull().default({}),
     attemptCount: integer('attempt_count').notNull().default(0),
     maxAttempts: integer('max_attempts').notNull().default(3),
-    nextRunAt: timestamp('next_run_at', { withTimezone: true })
-      .notNull()
-      .defaultNow(),
+    nextRunAt: timestamp('next_run_at', { withTimezone: true }).notNull().defaultNow(),
     lastError: text('last_error'),
     startedAt: timestamp('started_at', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),

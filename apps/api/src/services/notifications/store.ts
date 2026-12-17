@@ -218,18 +218,18 @@ function outboxEventFromRow(row: Record<string, unknown>): OutboxEvent {
 function backgroundJobFromRow(row: Record<string, unknown>): BackgroundJob {
   return {
     id: String(row.id),
-    jobType: String(row.job_type),
-    organizationId: nullableString(row.organization_id),
+    jobType: String(row.jobType ?? row.job_type),
+    organizationId: nullableString(row.organizationId ?? row.organization_id),
     status: String(row.status) as BackgroundJobStatus,
     payload: (row.payload ?? {}) as Record<string, unknown>,
-    attemptCount: Number(row.attempt_count ?? 0),
-    maxAttempts: Number(row.max_attempts ?? 3),
-    nextRunAt: toDate(row.next_run_at) ?? new Date(),
-    lastError: nullableString(row.last_error),
-    startedAt: toDate(row.started_at),
-    completedAt: toDate(row.completed_at),
-    createdAt: toDate(row.created_at) ?? new Date(),
-    updatedAt: toDate(row.updated_at) ?? new Date(),
+    attemptCount: Number(row.attemptCount ?? row.attempt_count ?? 0),
+    maxAttempts: Number(row.maxAttempts ?? row.max_attempts ?? 3),
+    nextRunAt: toDate(row.nextRunAt ?? row.next_run_at) ?? new Date(),
+    lastError: nullableString(row.lastError ?? row.last_error),
+    startedAt: toDate(row.startedAt ?? row.started_at),
+    completedAt: toDate(row.completedAt ?? row.completed_at),
+    createdAt: toDate(row.createdAt ?? row.created_at) ?? new Date(),
+    updatedAt: toDate(row.updatedAt ?? row.updated_at) ?? new Date(),
   };
 }
 

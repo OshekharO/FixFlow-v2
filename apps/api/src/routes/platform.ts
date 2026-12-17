@@ -244,10 +244,21 @@ export function platformRoutes(deps: AppDeps) {
       limit,
       cursor,
     });
+    // Drizzle returns Date objects for timestamp columns; the Zod contract
+    // expects ISO strings. Normalize before validation so JSON serialization
+    // emits ISO-8601 dates consistently (PGlite, Neon, and memory stores).
+    const items = result.items.map((job) => ({
+      ...job,
+      nextRunAt: job.nextRunAt.toISOString(),
+      createdAt: job.createdAt.toISOString(),
+      updatedAt: job.updatedAt.toISOString(),
+      startedAt: job.startedAt ? job.startedAt.toISOString() : null,
+      completedAt: job.completedAt ? job.completedAt.toISOString() : null,
+    }));
     return c.json(
       successBody(
         backgroundJobListResponseSchema.parse({
-          items: result.items,
+          items,
           total: result.total,
         }),
         c.get('requestId'),
