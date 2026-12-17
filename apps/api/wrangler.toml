@@ -1,41 +1,34 @@
+
 # FixFlow API — Cloudflare Workers via Wrangler.
-# Secrets are NEVER stored here: use `wrangler secret put <NAME>` (production)
+# Secrets are NEVER stored here: use `wrangler secret put <NAME>`
 # and local `.dev.vars` (git-ignored) for development.
+
 name = "fixflow-api"
 main = "src/index.ts"
 compatibility_date = "2025-09-01"
-# Better Auth uses node:crypto / AsyncLocalStorage (ADR-0014).
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
 [observability]
 enabled = true
 
-# Scheduled-event cron for SLA sweep (runs every 5 minutes).
-# Triggers the Worker's `scheduled()` handler which runs slaSweep().
 [triggers]
 crons = ["0 */5 * * *"]
 
-# Non-secret configuration. Secrets present in production (set via
-# `wrangler secret put`): DATABASE_URL, AWS_ACCESS_KEY_ID,
-# AWS_SECRET_ACCESS_KEY. AWS_ENDPOINT_URL_S3 / STORAGE_BUCKET / AWS_REGION
-# may be vars (not secret) but are kept as secrets/vars per operator choice.
 [vars]
 APP_ENV = "development"
 LOG_LEVEL = "info"
 CORS_ORIGINS = "http://localhost:5173"
 STORAGE_BUCKET = "fixflow-attachments"
 AWS_REGION = "us-east-2"
-# STORAGE_DEV_ROUTES intentionally unset (dev spike routes stay off).
 
 [env.production]
 name = "fixflow-api"
-workers_dev = false
+workers_dev = true
 
 [env.production.vars]
 APP_ENV = "production"
 LOG_LEVEL = "info"
-# Replace with the production Pages origin(s) at deploy time (Phase 9 gate).
-CORS_ORIGINS = "https://fixflow.pages.dev"
+CORS_ORIGINS = "https://fixflow-v2-a75.pages.dev"
 STORAGE_BUCKET = "fixflow-attachments"
 AWS_REGION = "us-east-2"
