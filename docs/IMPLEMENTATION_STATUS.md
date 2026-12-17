@@ -379,8 +379,8 @@ no email), RLS (deferred, ADR-0015), MFA (Phase 9).
 Design contract: `docs/ANALYTICS.md`.
 
 - [x] DB: migration `0008_work_order_cost_entries.sql` adds
-      `work_order_cost_entries` (append-only, `amount_cents` CHECK >= 0,
-      indexes on org + work order), schema `costs.ts` with
+      `work_order_cost_entries` (append-only, `amount` numeric(12,2) CHECK >= 0,
+      indexes on org + work order + category + recorded_at), schema `costs.ts` with
       `cost_category_enum`; generated and PGlite-tested only (not applied
       live — sandbox DNS)
 - [x] Shared: analytics Zod schemas (`overviewSchema`, `analyticsQuerySchema`,
@@ -394,21 +394,35 @@ Design contract: `docs/ANALYTICS.md`.
 - [x] API: 7 GET endpoints + export POST/download GET in
       `apps/api/src/routes/analytics.ts`, all server-side aggregates,
       tenant-scoped, permission-gated, CSV escaping with formula-injection
-      protection; mounted in `apps/api/src/index.ts`
+      protection; mounted in `apps/api/src/index.ts`. Phase 8.1 adds
+      `POST /api/v1/work-orders/:workOrderId/costs` and
+      `GET /api/v1/work-orders/:workOrderId/costs` in
+      `apps/api/src/routes/work-orders.ts` (require
+      `maintenanceCostsManage` / `maintenanceCostsView`, tenant-isolated,
+      append-only versioned inserts, non-disclosing 404 for foreign work
+      orders); export download now stores `organizationId`/`membershipId`
+      in `exportStore` and checks org ownership before download
 - [x] Frontend: `/reports` page with filters, overview cards, timeseries
       line charts, distribution donuts, SLA compliance, costs section
       (permission-gated), assets/PM section, technician performance, export
       buttons; hooks called unconditionally before conditional returns
       (React Rules of Hooks); `isTenantLoading` state; access-denied state
-      without `maintenance_costs.view`
+      without `maintenance_costs.view`. Phase 8.1 adds cost entries card +
+      cost entry form on `WorkOrderDetailPage.tsx` (only when
+      `maintenanceCostsManage`), currency display with locale formatting,
+      inline local validation, invalidation on create
 - [x] Web API client: `getOverview`, `getRequestsReport`,
       `getWorkOrdersReport`, `getSlaReport`, `getCostsReport`,
       `getAssetsReport`, `getTechnicianPerformance`, `createExport` in
+      `apps/web/src/lib/api.ts`; Phase 8.1 adds
+      `getWorkOrderCostEntries(workOrderId)` and
+      `createWorkOrderCostEntry(workOrderId, body)` in
       `apps/web/src/lib/api.ts`
 - [x] Routing: `ReportsPage` replaces `ComingSoonPage` for `/reports`
       in `apps/web/src/App.tsx`
 - [x] Tests: API `analytics.test.ts` (8 tests, 8 pass);
-      web `ReportsPage.test.tsx` (9 tests, 9 pass); all 185 API + 53 web
+      `analytics-pglite.test.ts` (6 PGlite cost calculation tests, 6 pass);
+      web `ReportsPage.test.tsx` (9 tests, 9 pass); all 191 API + 53 web
       tests pass
 - [x] Quality gates: `tsc --noEmit` 0 errors on api + web; prettier
       all files pass; eslint all changed files pass; web `vite build` OK;
@@ -424,7 +438,7 @@ and tested locally (Drizzle schema + PGlite-tested migration 0008,
 analytics API routes with all server-side aggregates + CSV export,
 frontend /reports page with charts/filters/export, shared Zod
 contracts, new cost permissions, routing + nav registration), with all
-typechecks, tests (185 API + 53 web passing), prettier, lint, and
+typechecks, tests (191 API + 53 web passing), prettier, lint, and
 builds passing; migrations `0002`→`0008` await live application from a
 DNS-capable environment; Playwright E2E not yet executed (sandbox cannot
 reach Neon-backed smoke Worker). Phase 8 is **not** claimed fully
@@ -432,6 +446,48 @@ verified for deployed guarantees until live migration and E2E evidence
 are obtained.
 No fake operational data ships anywhere; future modules render deliberate
 ComingSoon pages gated by their module permission.
+
+## Phase 8.1 (work-order cost recording + security hardening)
+
+- [x] Shared: `costCategorySchema`, `createWorkOrderCostEntryRequestSchema`,
+      `workOrderCostEntryResponseSchema` Zod schemas + types in
+      `packages/shared/src/schemas/analytics.ts`
+- [x] API: `GET /api/v1/work-orders/:workOrderId/costs`
+      (`maintenanceCostsView`) and `POST /api/v1/work-orders/:workOrderId/costs`
+      (`maintenanceCostsManage`) in `apps/api/src/routes/work-orders.ts`;
+      tenant work-order ownership verification; audit logging on create;
+      non-disclosing 404 for foreign work orders
+- [x] API security: export download stores `organizationId`/`membershipId`
+      in `exportStore` and checks org ownership before download (403 if
+      mismatch); technicians route permission check moved before
+      `createDb` for deterministic 403 without a live DB; cross-technician
+      test asserts deterministic 403
+- [x] Frontend: cost entries card (tenant-isolated list) + cost entry form
+      on `WorkOrderDetailPage.tsx` (only when `maintenanceCostsManage`);
+      currency display with locale formatting; inline local validation;
+      invalidation on create; web API client functions
+      `getWorkOrderCostEntries` / `createWorkOrderCostEntry`
+- [x] Tests: `analytics-pglite.test.ts` — 6 PGlite tests all pass: total
+      cost by currency, cost by category, cost entries attach to work orders
+      with org scope, tenant isolation (Org B can't see Org A), append-only
+      ledger versioning, cost trend buckets by recordedAt
+- [x] Quality gates: `tsc --noEmit` 0 errors on api + web; prettier all
+      files pass; eslint all changed files pass; 191 API + 53 web tests
+      pass; web `vite build` OK; API `wrangler deploy --dry-run` OK;
+      `npm audit` unchanged (4 pre-existing moderate dev-only entries)
+- [~] Live migration application: `0008` awaits live application from a
+  DNS-capable environment; PGlite proves embedded-PostgreSQL behavior
+
+**Phase 8.1 completion statement:** Work-order cost recording is
+implemented and tested locally (shared Zod schemas + types, work-order cost
+routes with tenant isolation and append-only versioning, frontend cost
+entries card + form with currency display and local validation, API client
+functions, export download org-ownership hardening, deterministic 403 for
+permission checks before DB access, 6 PGlite cost calculation tests). All
+typechecks, tests, prettier, lint, and builds pass; `npm audit` unchanged.
+Migration `0008` awaits live application from a DNS-capable environment;
+Phase 8.1 is **not** claimed fully verified for deployed guarantees until
+live migration and E2E evidence are obtained.
 
 ## Known limitations & unresolved questions
 

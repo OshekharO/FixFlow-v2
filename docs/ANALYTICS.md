@@ -15,11 +15,19 @@ touches raw rows or computes metrics. Tenant scoping is enforced
 server-side via `tenantContext` (the `x-organization-id` header); the
 browser never supplies or is trusted for org/actor/role values.
 
+Phase 8.1 adds **cost recording at the work-order level**: a form on the
+work-order detail page lets users with `maintenanceCostsManage` record
+actual costs (category + amount + currency + optional description +
+attachment reference). Entries are append-only: corrections insert a new
+versioned row, never overwrite history. Cost entries are tenant-isolated
+— a work order must belong to the caller's organization.
+
 Out of scope for Phase 8 (later phases own them): drill-down detail
 pages, scheduled email reports, predictive forecasting, anomaly
-detection, custom report builder, per-user saved views, and any
-write/mutation endpoint. Costs record category+amount at the work-order
-level only — labor, materials, scheduling, and payroll are deferred.
+detection, custom report builder, per-user saved views, and payroll.
+Labor, parts, materials, external service, and other categories are
+supported at the work-order level; labor/payroll aggregation across
+work orders is deferred to Phase 9+.
 
 ## New tables
 
@@ -27,11 +35,14 @@ Migration `0008_work_order_cost_entries.sql` adds `work_order_cost_entries`
 with an append-only insert-only policy (no update/delete; changes require
 a new entry). Columns: `id`, `work_order_id` (FK → `work_orders`),
 `organization_id` (denormalized for tenant scoping), `category`
-(`materials`|`labor`|`external_service`|`other` via `cost_category_enum`),
-`amount_cents` (integer, non-negative), `description?`, `created_at`,
-`created_by_membership_id?`. A `CHECK(amount_cents >= 0)` constraint and
-indexes on `(organization_id)` and `(work_order_id)` support the cost
-aggregate queries.
+(`labor`|`parts`|`materials`|`external_service`|`other` via `cost_category_enum`),
+`amount` (`numeric(12,2)`, non-negative), `currency` (text, default `USD`),
+`description?`, `recorded_by_membership_id` (FK → `organization_memberships`, NOT NULL),
+`recorded_at` (timestamp, default now), `attachment_reference?`,
+`version` (integer, default 1), `created_at`, `updated_at`. A
+`CHECK(amount >= 0)` constraint and indexes on `(organization_id,
+work_order_id)`, `(organization_id, category)`, and `(organization_id,
+recorded_at)` support the cost aggregate queries.
 
 `work_orders` gains no new columns in Phase 8: cost entries are a child
 table linked by `work_order_id`, so existing work-order rows need no
@@ -43,8 +54,9 @@ Two new keys, seeded to `org_admin` and `facility_manager`:
 
 - `maintenance_costs.view` — gate the costs section of `/reports` and the
   costs report endpoint (`GET /api/v1/analytics/reports/costs`).
-- `maintenance_costs.manage` — gate cost entry creation (a future endpoint
-  not part of Phase 8; reserved here so Phase 9+ can reuse it).
+- `maintenance_costs.manage` — gate cost entry creation on work-order
+  detail pages (`POST /api/v1/work-orders/:workOrderId/costs`).
+  Technicians do NOT have this permission.
 
 Existing module view permissions gate their own sections/endpoints:
 `requests.view`, `work_orders.view`, `assets.view`,
@@ -111,6 +123,26 @@ Request a CSV export of any report. Body: `{ report: 'overview'|'requests'|'work
 
 CSV escaping: fields containing commas, quotes, or newlines are double-quoted with internal quotes doubled; leading `=`, `+`, `-`, `@`, or tab characters are prefixed with a tab to prevent formula injection.
 
+### POST /api/v1/work-orders/:workOrderId/costs (Phase 8.1)
+
+Record an actual cost entry on a work order. Requires `maintenanceCostsManage` (`403` otherwise). Body validated by `createWorkOrderCostEntryRequestSchema`:
+
+```ts
+{
+  category: 'labor' | 'parts' | 'materials' | 'external_service' | 'other';
+  amount: string;            // decimal string, e.g. "150.00"
+  currency?: string;         // default "USD"
+  description?: string;
+  attachmentReference?: string;
+}
+```
+
+Tenant isolation: the work order must belong to the caller's organization (`organization_id` match); otherwise returns `404` (non-disclosing). On success, appends an insert-only row with `version = 1` and returns the created entry. Corrections insert a new versioned row; no updates or deletes.
+
+### GET /api/v1/work-orders/:workOrderId/costs (Phase 8.1)
+
+List all cost entries for a work order, newest first. Requires `maintenanceCostsView` (`403` otherwise). Same tenant isolation as POST — foreign work orders return `404`. Returns an array of `{ id, workOrderId, category, amount, currency, description?, attachmentReference?, recordedByMembershipId, recordedAt, version }`.
+
 ## Time bucketing
 
 Timeseries endpoints bucket into equal-width daily points across the
@@ -133,8 +165,8 @@ Cost-entry mock amounts use integer cents.
 - `tsc --noEmit`: 0 errors on `apps/api` and `apps/web`
 - `prettier --check`: all project files pass
 - `eslint`: all changed files pass
-- `vitest` API: 185/185 pass (incl. 8 new analytics tests)
-- `vitest` web: 53/53 pass (incl. 9 new ReportsPage tests)
+- `vitest` API: 191/191 pass (incl. 8 analytics + 6 PGlite cost calculation tests)
+- `vitest` web: 53/53 pass (incl. 9 ReportsPage tests)
 - `wrangler deploy --dry-run`: API Worker bundle OK
 - `vite build`: web production build OK
 - `npm audit`: 4 pre-existing moderate `esbuild` (dev-only `drizzle-kit`

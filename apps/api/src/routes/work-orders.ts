@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
+import { and, desc, eq } from 'drizzle-orm';
 import {
   PERMISSIONS,
   WORK_ORDER_ASSIGNABLE_ROLES,
@@ -11,6 +12,7 @@ import {
   canViewWorkOrder,
   checkWorkOrderTransition,
   createWorkOrderCommentRequestSchema,
+  createWorkOrderCostEntryRequestSchema,
   isOrgWideWorkOrderViewer,
   isTerminalWorkOrderStatus,
   listWorkOrdersQuerySchema,
@@ -19,6 +21,7 @@ import {
   type ApiErrorBody,
   type WorkOrderActorContext,
 } from '@fixflow/shared';
+import { createDb, workOrderCostEntries } from '@fixflow/db';
 import type { Context } from 'hono';
 import type { AppEnv } from '../env.js';
 import type { AppDeps } from '../deps.js';
@@ -421,6 +424,160 @@ export function workOrdersRoutes(deps: AppDeps) {
     const activity = await store.listActivity(tenant.organization.id, workOrder.id);
     return c.json(successBody(activity.map(workOrderActivityToJson), c.get('requestId')));
   });
+
+  // ---------- Work-order cost entries (Phase 8.1) ----------
+  routes.get(
+    '/:workOrderId/costs',
+    requirePermission(PERMISSIONS.maintenanceCostsView),
+    async (c) => {
+      const tenant = c.get('tenant')!;
+      const workOrderId = c.req.param('workOrderId');
+
+      if (!uuidParam.safeParse(workOrderId).success) {
+        throw new AppError('not_found', 'Work order not found', 404);
+      }
+
+      // Verify the work order belongs to the caller's organization
+      // (non-disclosing: invisible/foreign work orders answer 404).
+      const store = getWorkOrdersStore(deps, c);
+      const workOrder = await store.getWorkOrder(tenant.organization.id, workOrderId);
+      if (!workOrder || !canViewWorkOrder(workOrder, actorContext(c))) {
+        throw new AppError('not_found', 'Work order not found', 404);
+      }
+
+      const db = createDb(c.env.DATABASE_URL!);
+      const entries = await db
+        .select()
+        .from(workOrderCostEntries)
+        .where(
+          and(
+            eq(workOrderCostEntries.workOrderId, workOrderId),
+            eq(workOrderCostEntries.organizationId, tenant.organization.id),
+          ),
+        )
+        .orderBy(desc(workOrderCostEntries.recordedAt));
+
+      return c.json(
+        successBody(
+          entries.map((e) => ({
+            id: e.id,
+            organizationId: e.organizationId,
+            workOrderId: e.workOrderId,
+            category: e.category,
+            amount: e.amount,
+            currency: e.currency,
+            description: e.description,
+            recordedByMembershipId: e.recordedByMembershipId,
+            recordedAt: e.recordedAt,
+            attachmentReference: e.attachmentReference,
+            version: e.version,
+            createdAt: e.createdAt,
+            updatedAt: e.updatedAt,
+          })),
+          c.get('requestId'),
+        ),
+      );
+    },
+  );
+
+  routes.post(
+    '/:workOrderId/costs',
+    requirePermission(PERMISSIONS.maintenanceCostsManage),
+    zValidator('json', createWorkOrderCostEntryRequestSchema),
+    async (c) => {
+      const tenant = c.get('tenant')!;
+      const profile = c.get('user')!;
+      const body = c.req.valid('json');
+      const workOrderId = c.req.param('workOrderId');
+
+      if (!uuidParam.safeParse(workOrderId).success) {
+        throw new AppError('not_found', 'Work order not found', 404);
+      }
+
+      // Verify the work order belongs to the caller's organization
+      // (non-disclosing: invisible/foreign work orders answer 404).
+      const store = getWorkOrdersStore(deps, c);
+      const workOrder = await store.getWorkOrder(tenant.organization.id, workOrderId);
+      if (!workOrder || !canViewWorkOrder(workOrder, actorContext(c))) {
+        throw new AppError('not_found', 'Work order not found', 404);
+      }
+
+      if (!tenant.membership) {
+        throw new AppError('forbidden', 'Insufficient permissions', 403);
+      }
+
+      // Convert integer minor units to fixed 2-decimal string for numeric(12,2).
+      // Integer math avoids floating-point rounding on currency.
+      const dollars = Math.floor(body.amountCents / 100);
+      const cents = body.amountCents % 100;
+      const amount = `${dollars}.${cents.toString().padStart(2, '0')}`;
+
+      const db = createDb(c.env.DATABASE_URL!);
+      const inserted = await db
+        .insert(workOrderCostEntries)
+        .values({
+          id: crypto.randomUUID(),
+          organizationId: tenant.organization.id,
+          workOrderId,
+          category: body.category,
+          amount,
+          currency: body.currency,
+          description: body.description ?? null,
+          recordedByMembershipId: tenant.membership.id,
+          attachmentReference: body.attachmentReference ?? null,
+          version: 1,
+        })
+        .returning();
+
+      const created = inserted[0];
+      if (!created) {
+        throw new AppError('internal_error', 'Failed to record cost entry', 500);
+      }
+
+      // Audit log (best effort — never masks a successful cost recording).
+      try {
+        await getStore(c).appendAudit({
+          actorUserId: profile.id,
+          organizationId: tenant.organization.id,
+          actorMembershipId: tenant.membership.id,
+          action: 'work_order.cost_recorded',
+          entityType: 'work_order_cost_entry',
+          entityId: created.id,
+          metadata: {
+            workOrderId,
+            category: body.category,
+            amountCents: body.amountCents,
+            currency: body.currency,
+          },
+          ipAddress: clientIp(c),
+        });
+      } catch {
+        // Swallow: cost entry is already persisted.
+      }
+
+      return c.json(
+        successBody(
+          {
+            id: created.id,
+            organizationId: created.organizationId,
+            workOrderId: created.workOrderId,
+            category: created.category,
+            amount: created.amount,
+            currency: created.currency,
+            description: created.description,
+            recordedByMembershipId: created.recordedByMembershipId,
+            recordedAt: created.recordedAt,
+            attachmentReference: created.attachmentReference,
+            version: created.version,
+            createdAt: created.createdAt,
+            updatedAt: created.updatedAt,
+          },
+          c.get('requestId'),
+        ),
+        201,
+      );
+    },
+  );
 
   return routes;
 }

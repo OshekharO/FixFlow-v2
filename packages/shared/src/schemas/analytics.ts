@@ -340,6 +340,64 @@ export const costReportResponseSchema = z.object({
 export type CostReportResponse = z.infer<typeof costReportResponseSchema>;
 
 /** -------------------------------------------------------------------------- */
+/*  Maintenance cost entry creation                                           */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Phase 8.1 cost-entry write contract (docs/ANALYTICS.md §2).
+ *
+ * Monetary correctness:
+ * - Amount is accepted as integer minor units (`amountCents`) and stored
+ *   as `numeric(12, 2)` in the database. This deliberately supports
+ *   currencies with two minor decimal digits (USD, EUR, etc.); currencies
+ *   with different subunit models are not supported in Phase 8.1.
+ * - Negative amounts are rejected (append-only ledger; corrections use a
+ *   new entry, not a negative write).
+ * - Currency must be an ISO 4217 3-letter uppercase code.
+ * - Amounts are bounded to prevent overflow in totals (max 10^12 minor
+ *   units ≈ $10^10 for 2-digit currencies).
+ */
+export const costCategorySchema = z.enum([
+  'labor',
+  'parts',
+  'materials',
+  'external_service',
+  'other',
+]);
+export type CostCategory = z.infer<typeof costCategorySchema>;
+
+export const createWorkOrderCostEntryRequestSchema = z
+  .object({
+    amountCents: z.number().int().nonnegative().max(1_000_000_000_000, 'Amount exceeds maximum'),
+    currency: z
+      .string()
+      .length(3, 'Currency must be a 3-letter ISO 4217 code')
+      .regex(/^[A-Z]{3}$/, 'Currency must be a 3-letter uppercase ISO 4217 code'),
+    category: costCategorySchema,
+    description: z.string().trim().max(1000).optional(),
+    attachmentReference: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export type CreateWorkOrderCostEntryRequest = z.infer<typeof createWorkOrderCostEntryRequestSchema>;
+
+export const workOrderCostEntryResponseSchema = z.object({
+  id: z.uuid(),
+  organizationId: z.uuid(),
+  workOrderId: z.uuid(),
+  category: z.string(),
+  amount: z.string(), // numeric(12,2) serialized as string for exact decimal round-trip
+  currency: z.string(),
+  description: z.string().nullable(),
+  recordedByMembershipId: z.uuid(),
+  recordedAt: z.string().datetime({ offset: true }),
+  attachmentReference: z.string().nullable(),
+  version: z.number().int().nonnegative(),
+  createdAt: z.string().datetime({ offset: true }),
+  updatedAt: z.string().datetime({ offset: true }),
+});
+export type WorkOrderCostEntryResponse = z.infer<typeof workOrderCostEntryResponseSchema>;
+
+/** -------------------------------------------------------------------------- */
 /*  Asset & preventive maintenance                                            */
 /* -------------------------------------------------------------------------- */
 

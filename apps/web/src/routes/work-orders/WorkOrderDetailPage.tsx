@@ -16,6 +16,7 @@ import {
   WORK_ORDER_ASSIGNABLE_STATUSES,
   canCommentOnWorkOrder,
   createWorkOrderCommentRequestSchema,
+  createWorkOrderCostEntryRequestSchema,
   getAvailableWorkOrderTransitions,
   isTerminalWorkOrderStatus,
   membershipResponseSchema,
@@ -25,6 +26,7 @@ import {
   workOrderCompletionResponseSchema,
   workOrderResponseSchema,
   workOrderTransitionRequestSchema,
+  type CostCategory,
   type PermissionKey,
   type WorkOrderResponse,
   type WorkOrderTransitionAction,
@@ -34,7 +36,13 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, selectClassName } from '@/components/ui/input';
-import { ApiClientError, fetchData, mutateData } from '@/lib/api';
+import {
+  ApiClientError,
+  createWorkOrderCostEntry,
+  fetchData,
+  getWorkOrderCostEntries,
+  mutateData,
+} from '@/lib/api';
 import { ROUTES, requestDetailPath } from '@/lib/routes';
 import {
   CATEGORY_LABELS,
@@ -80,6 +88,13 @@ export default function WorkOrderDetailPage() {
   const [pendingAction, setPendingAction] = useState<WorkOrderTransitionAction | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const [costAmountCents, setCostAmountCents] = useState('');
+  const [costDescription, setCostDescription] = useState('');
+  const [costCategory, setCostCategory] = useState<CostCategory>('labor');
+  const [costCurrency, setCostCurrency] = useState('USD');
+  const [costAttachmentReference, setCostAttachmentReference] = useState('');
+  const [costEntryError, setCostEntryError] = useState<string | null>(null);
+
   const workOrderQuery = useQuery({
     queryKey: ['work-order', currentOrgId, workOrderId],
     queryFn: () =>
@@ -122,6 +137,45 @@ export default function WorkOrderDetailPage() {
     enabled: Boolean(currentOrgId && workOrderId && workOrderQuery.data),
   });
 
+  const canManageCosts = hasPermission(PERMISSIONS.maintenanceCostsManage);
+
+  const costEntriesQuery = useQuery({
+    queryKey: ['work-order-cost-entries', currentOrgId, workOrderId],
+    queryFn: () =>
+      getWorkOrderCostEntries(workOrderId!).then((entries) =>
+        entries.map((e) => ({
+          ...e,
+          amount: Number(e.amount),
+        })),
+      ),
+    enabled: Boolean(currentOrgId && workOrderId),
+  });
+
+  const costEntryMutation = useMutation({
+    mutationFn: (input: {
+      amountCents: number;
+      currency: string;
+      category: CostCategory;
+      description?: string;
+      attachmentReference?: string;
+    }) => {
+      const parsed = createWorkOrderCostEntryRequestSchema.parse(input);
+      return createWorkOrderCostEntry(workOrderId!, parsed);
+    },
+    onSuccess: async () => {
+      setCostEntryError(null);
+      setCostAmountCents('');
+      setCostDescription('');
+      setCostAttachmentReference('');
+      await invalidateWorkOrderData();
+    },
+    onError: (err) => {
+      setCostEntryError(
+        errorMessage(err, 'Cost entry could not be recorded. Reload and try again.'),
+      );
+    },
+  });
+
   const canAssign = hasPermission(PERMISSIONS.workOrdersAssign);
   const membersQuery = useQuery({
     queryKey: ['organization-members', currentOrgId],
@@ -146,6 +200,9 @@ export default function WorkOrderDetailPage() {
     });
     await queryClient.invalidateQueries({
       queryKey: ['work-order-activity', currentOrgId, workOrderId],
+    });
+    await queryClient.invalidateQueries({
+      queryKey: ['work-order-cost-entries', currentOrgId, workOrderId],
     });
     await queryClient.invalidateQueries({ queryKey: ['work-orders', currentOrgId] });
     await queryClient.invalidateQueries({ queryKey: ['dashboard', currentOrgId] });
@@ -645,7 +702,284 @@ export default function WorkOrderDetailPage() {
           )}
         </CardContent>
       </Card>
+
+      {canManageCosts ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Hammer className="size-4 text-primary" aria-hidden />
+              Recorded costs
+            </CardTitle>
+            <CardDescription>
+              Append-only maintenance cost entries for this work order. Totals feed the cost report
+              and exports.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex min-w-0 flex-col gap-4">
+            {costEntriesQuery.isPending ? (
+              <div
+                className="h-16 animate-pulse rounded-lg bg-surface-hover"
+                role="status"
+                aria-label="Loading cost entries"
+              />
+            ) : costEntriesQuery.isError ? (
+              <p className="text-sm text-danger" role="alert">
+                Cost entries could not be loaded.{' '}
+                <button
+                  type="button"
+                  className="font-medium underline"
+                  onClick={() => void costEntriesQuery.refetch()}
+                >
+                  Retry
+                </button>
+              </p>
+            ) : (
+              <>
+                <ul className="flex min-w-0 flex-col gap-4" aria-label="Recorded cost entries">
+                  {(costEntriesQuery.data ?? []).map((entry) => (
+                    <li
+                      key={entry.id}
+                      className="min-w-0 border-b border-border pb-4 last:border-b-0 last:pb-0"
+                    >
+                      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 text-sm">
+                        <span className="font-medium break-words">{entry.category}</span>
+                        <span className="font-mono font-medium text-primary">
+                          {entry.currency}{' '}
+                          {entry.amount.toLocaleString(undefined, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </span>
+                        <time className="text-xs text-text-muted" dateTime={entry.recordedAt}>
+                          {formatDateTime(entry.recordedAt)}
+                        </time>
+                      </div>
+                      {entry.description ? (
+                        <p className="mt-1 text-sm text-text-secondary">{entry.description}</p>
+                      ) : null}
+                      {entry.attachmentReference ? (
+                        <p className="mt-1 text-xs text-text-muted">
+                          Reference: {entry.attachmentReference}
+                        </p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+                {(costEntriesQuery.data ?? []).length === 0 ? (
+                  <p className="text-sm text-text-secondary">
+                    No cost entries recorded for this work order yet.
+                  </p>
+                ) : null}
+              </>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {canManageCosts ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Hammer className="size-4 text-primary" aria-hidden />
+              Record cost
+            </CardTitle>
+            <CardDescription>
+              Enter an actual maintenance cost (labor, parts, materials, external service, or
+              other). Amounts are recorded as an append-only ledger; corrections use a new entry,
+              not a negative write.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <CostEntryForm
+              _workOrderId={workOrder.id}
+              onSuccess={costEntryMutation.mutate}
+              isPending={costEntryMutation.isPending}
+              error={costEntryError}
+              amountCents={costAmountCents}
+              _setAmountCents={setCostAmountCents}
+              description={costDescription}
+              setDescription={setCostDescription}
+              category={costCategory}
+              setCategory={setCostCategory}
+              currency={costCurrency}
+              setCurrency={setCostCurrency}
+              attachmentReference={costAttachmentReference}
+              setAttachmentReference={setCostAttachmentReference}
+            />
+          </CardContent>
+        </Card>
+      ) : null}
     </div>
+  );
+}
+
+function CostEntryForm({
+  _workOrderId,
+  onSuccess,
+  isPending,
+  error,
+  amountCents,
+  _setAmountCents,
+  description,
+  setDescription,
+  category,
+  setCategory,
+  currency,
+  setCurrency,
+  attachmentReference,
+  setAttachmentReference,
+}: {
+  _workOrderId: string;
+  onSuccess: (input: {
+    amountCents: number;
+    currency: string;
+    category: CostCategory;
+    description?: string;
+    attachmentReference?: string;
+  }) => void;
+  isPending: boolean;
+  error: string | null;
+  amountCents: string;
+  _setAmountCents: (v: string) => void;
+  description: string;
+  setDescription: (v: string) => void;
+  category: CostCategory;
+  setCategory: (v: CostCategory) => void;
+  currency: string;
+  setCurrency: (v: string) => void;
+  attachmentReference: string;
+  setAttachmentReference: (v: string) => void;
+}) {
+  const [minor, setMinor] = useState(amountCents);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    setLocalError(null);
+    const cents = Number(minor);
+    if (!Number.isFinite(cents) || cents < 0) {
+      setLocalError('Enter a valid non-negative amount.');
+      return;
+    }
+    const input: {
+      amountCents: number;
+      currency: string;
+      category: CostCategory;
+      description?: string;
+      attachmentReference?: string;
+    } = { amountCents: cents, currency, category };
+    const desc = description.trim();
+    if (desc) input.description = desc;
+    const ref = attachmentReference.trim();
+    if (ref) input.attachmentReference = ref;
+    onSuccess(input);
+  };
+
+  return (
+    <form className="flex min-w-0 flex-col gap-3" onSubmit={(e) => void onSubmit(e)} noValidate>
+      {error ? (
+        <p className="text-sm text-danger" role="alert">
+          {error}
+        </p>
+      ) : localError ? (
+        <p className="text-sm text-danger" role="alert">
+          {localError}
+        </p>
+      ) : null}
+      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <label htmlFor="work-order-cost-amount" className="text-sm font-medium">
+            Amount
+          </label>
+          <div className="relative">
+            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-text-muted">
+              {currency === 'USD'
+                ? '$'
+                : currency === 'EUR'
+                  ? '€'
+                  : currency === 'GBP'
+                    ? '£'
+                    : currency}
+            </span>
+            <Input
+              id="work-order-cost-amount"
+              className="pl-8"
+              value={minor}
+              onChange={(event) => setMinor(event.target.value.replace(/[^0-9]/g, ''))}
+              placeholder="0"
+              disabled={isPending}
+            />
+          </div>
+        </div>
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <label htmlFor="work-order-cost-currency" className="text-sm font-medium">
+            Currency
+          </label>
+          <select
+            id="work-order-cost-currency"
+            className={selectClassName}
+            value={currency}
+            disabled={isPending}
+            onChange={(event) => setCurrency(event.target.value)}
+          >
+            <option value="USD">USD</option>
+            <option value="EUR">EUR</option>
+            <option value="GBP">GBP</option>
+          </select>
+        </div>
+        <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2">
+          <label htmlFor="work-order-cost-category" className="text-sm font-medium">
+            Category
+          </label>
+          <select
+            id="work-order-cost-category"
+            className={selectClassName}
+            value={category}
+            disabled={isPending}
+            onChange={(event) => setCategory(event.target.value as CostCategory)}
+          >
+            {(['labor', 'parts', 'materials', 'external_service', 'other'] as const).map((cat) => (
+              <option key={cat} value={cat}>
+                {cat.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-3">
+          <label htmlFor="work-order-cost-description" className="text-sm font-medium">
+            Description
+          </label>
+          <textarea
+            id="work-order-cost-description"
+            className={textareaClassName}
+            rows={2}
+            value={description}
+            maxLength={1000}
+            placeholder="What was purchased or who performed the labor"
+            onChange={(event) => setDescription(event.target.value)}
+            disabled={isPending}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-3">
+          <label htmlFor="work-order-cost-attachment" className="text-sm font-medium">
+            Attachment reference
+          </label>
+          <Input
+            id="work-order-cost-attachment"
+            value={attachmentReference}
+            maxLength={500}
+            placeholder="Invoice or receipt number (optional)"
+            onChange={(event) => setAttachmentReference(event.target.value)}
+            disabled={isPending}
+          />
+        </div>
+      </div>
+      <div className="flex min-w-0 flex-wrap gap-2">
+        <Button type="submit" disabled={isPending || !minor.trim()}>
+          {isPending ? 'Recording…' : 'Record cost'}
+        </Button>
+      </div>
+    </form>
   );
 }
 

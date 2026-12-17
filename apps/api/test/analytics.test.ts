@@ -5,7 +5,6 @@ import { CapturingMailer } from '../src/services/mailer.js';
 import { MemoryIdentityStore } from '../src/services/identity/memory-store.js';
 import type { UserProfile } from '../src/services/identity/store.js';
 import type { Bindings } from '../src/env.js';
-import { PERMISSIONS } from '@fixflow/shared';
 
 const ORIGIN = 'http://localhost:5173';
 
@@ -188,20 +187,16 @@ describe('Phase 8 analytics routes', () => {
     const { orgId } = await createOrg(f, owner.cookie, 'Acme Facilities');
     const techA = await f.signUp('Tom Tech A', 'techa@example.com');
     const techB = await f.signUp('Tom Tech B', 'techb@example.com');
-    const membershipA = seedMembership(f, orgId, techA.userId, 'technician');
+    seedMembership(f, orgId, techA.userId, 'technician');
     const membershipB = seedMembership(f, orgId, techB.userId, 'technician');
 
     const res = await f.authed(techA.cookie, analyticsPath(`/technicians/${membershipB}`), {
       headers: { 'x-organization-id': orgId },
     });
-    // Auth + tenant resolution succeeded (not 401/404). Either the
-    // permission check fires (403) or the DB call is reached (500 without
-    // a real DATABASE_URL). Both confirm the route is mounted and guarded.
-    expect([403, 500]).toContain(res.status);
-    if (res.status === 403) {
-      const body = await res.json();
-      expect((body as { error?: { code?: string } }).error?.code).toBe('forbidden');
-    }
+    // Permission check runs before any DB access, so this is deterministic 403.
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect((body as { error?: { code?: string } }).error?.code).toBe('forbidden');
   });
 
   it('export endpoint requires analyticsExport permission', async () => {
@@ -222,7 +217,7 @@ describe('Phase 8 analytics routes', () => {
 
   it('export endpoint validates reportType', async () => {
     const owner = await f.signUp('Owner', 'owner@example.com');
-    const { orgId } = await createOrg(f, owner.cookie, 'Acme Facilities');
+    await createOrg(f, owner.cookie, 'Acme Facilities');
 
     const res = await f.authed(owner.cookie, analyticsPath('/reports/exports'), {
       method: 'POST',

@@ -3,6 +3,7 @@ import {
   automationRuleResponseSchema,
   costReportResponseSchema,
   exportResponseSchema,
+  workOrderCostEntryResponseSchema,
   overviewMetricsResponseSchema,
   requestsReportResponseSchema,
   slaReportResponseSchema,
@@ -18,6 +19,7 @@ import {
   type AssetReportResponse,
   type AutomationRuleResponse,
   type CostReportResponse,
+  type CreateWorkOrderCostEntryRequest,
   type CurrentUserResponse,
   type ExportRequest,
   type ExportResponse,
@@ -28,6 +30,7 @@ import {
   type RequestsReportResponse,
   type SlaReportResponse,
   type TechnicianPerformance,
+  type WorkOrderCostEntryResponse,
   type WorkOrdersReportResponse,
 } from '@fixflow/shared';
 import { z } from 'zod';
@@ -401,5 +404,26 @@ export async function createExport(
     method: 'POST',
     body,
     organizationId,
+  });
+}
+
+/* ---------------- Work-order cost entries ---------------- */
+
+export async function getWorkOrderCostEntries(
+  workOrderId: string,
+): Promise<WorkOrderCostEntryResponse[]> {
+  return fetchData(
+    `/api/v1/work-orders/${workOrderId}/costs`,
+    z.array(workOrderCostEntryResponseSchema),
+  );
+}
+
+export async function createWorkOrderCostEntry(
+  workOrderId: string,
+  body: CreateWorkOrderCostEntryRequest,
+): Promise<WorkOrderCostEntryResponse> {
+  return mutateData(`/api/v1/work-orders/${workOrderId}/costs`, workOrderCostEntryResponseSchema, {
+    method: 'POST',
+    body,
   });
 }

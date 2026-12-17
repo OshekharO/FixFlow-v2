@@ -49,7 +49,14 @@ const EXPORT_TTL_MS = 60 * 60 * 1000; // 1 hour
  *  storage and presign the download URL. */
 const exportStore = new Map<
   string,
-  { reportType: string; format: string; params: ExportRequest; createdAt: number }
+  {
+    reportType: string;
+    format: string;
+    params: ExportRequest;
+    createdAt: number;
+    organizationId: string;
+    membershipId: string | null;
+  }
 >();
 
 function membershipIdOf(tenant: TenantContext): string | null {
@@ -687,16 +694,18 @@ export function analyticsRoutes(deps: AppDeps) {
       const tenant = c.get('tenant')!;
       const organizationId = tenant.organization.id;
       const query = parseAnalyticsQuery(c);
-      const db = createDb(c.env.DATABASE_URL!);
       const membershipId = membershipIdOf(tenant);
       const technicianId = c.req.param('technicianId');
       const orgWide = canSeeAllTechnicians(tenant);
 
       // A technician can only view their own performance unless org-wide viewer.
+      // This check runs before any DB access so it is deterministic (403) even
+      // without a live database.
       if (!orgWide && membershipId !== technicianId) {
         throw new AppError('forbidden', 'Insufficient permissions', 403);
       }
 
+      const db = createDb(c.env.DATABASE_URL!);
       const dateExtra = createdAtRangeFilter(workOrders.createdAt, query.startDate, query.endDate);
       const where = and(
         eq(workOrders.organizationId, organizationId),
@@ -1516,6 +1525,8 @@ export function analyticsRoutes(deps: AppDeps) {
           technicianId,
         },
         createdAt,
+        organizationId: tenant.organization.id,
+        membershipId: membershipIdOf(tenant),
       });
 
       // Clean up expired entries periodically (best effort).
@@ -1555,8 +1566,14 @@ export function analyticsRoutes(deps: AppDeps) {
         throw new AppError('not_found', 'Export not found or expired', 404);
       }
 
+      // Export ownership: only the organization that created the export may download it.
+      const downloadTenant = c.get('tenant')!;
+      if (entry.organizationId !== downloadTenant.organization.id) {
+        throw new AppError('forbidden', 'Insufficient permissions', 403);
+      }
+
       const { reportType, format, params } = entry;
-      const tenant = c.get('tenant')!;
+      const tenant = downloadTenant;
       const organizationId = tenant.organization.id;
       const db = createDb(c.env.DATABASE_URL!);
       const membershipId = membershipIdOf(tenant);
