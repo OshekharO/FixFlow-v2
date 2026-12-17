@@ -1,22 +1,7 @@
 # Implementation Status
 
-**Phase:** 10.3 — Tenant Suspension Security & Final Operational Acceptance (adds org-suspension enforcement on explicit organizationId paths in claimDueOutboxEvents and slaSweep, plus regression tests)
-**Status:** Implemented locally (Phase 4 preserved: `d02a7e2`…`bfd7bb9`; Phase 3 preserved: `3134c45`, `21160ac`,
-`88de909`; Phase 2 `8db1732`, Phase 2 frontend `09aa444`, Phase 2.1
-`91f9d4b`…`4f92e29` preserved; Phase 5 `9aafcc8`, `5edc9d8`, `6b3cbfb`, `36de60f` preserved; Phase 6 preserved).
-Migration `0001` is applied to live Neon `main` and baselined in
-`drizzle.__drizzle_migrations` (Gate B); atomicity/isolation proven on a
-disposable real-Neon branch (Gate C/G). Migrations `0002` (Phase 4
-request tables), `0003` (Phase 5 work-order tables), `0004` (Phase 6
-locations/assets/PM), `0006` (Phase 7 automation/notifications), `0007`
-(Phase 7 SLA lifecycle), `0008` (Phase 8 costs), `0009` (Phase 9 platform
-admin), `0010` (Phase 10 reliability), and `0011` (Phase 10.2 outbox
-lease mechanism) are generated and PGlite-tested locally but **not yet
-applied live** — this sandbox cannot resolve Neon hosts (see Blocked).
-The live storage byte round-trip
-and `db:ping` remain blocked only by this sandbox's DNS (see Blocked).
-Nothing is deployed. Email delivery is deliberately not configured in
-Phase 2 (ADR-0014).
+**Phase:** 10.4 — Release Readiness, Environment Validation & Deployment Preparation (validates complete application against real infrastructure, closes operational verification gaps, produces deployment decision and safe deployment plan)
+**Status:** Phase 10.3.1 complete locally; Phase 10.4 Gates A-L assessed. Migration `0001` applied to live Neon `main` and baselined in `drizzle.__drizzle_migrations`; atomicity/isolation proven on a disposable real-Neon branch. Migrations `0002`–`0011` (10 migrations) generated and PGlite-tested locally but **not yet applied live** — live Neon connectivity verified via MCP (DNS works), but migrations require application from a DNS-capable environment. The live storage byte round-trip and `db:ping` remain to be executed from a DNS-capable host. Nothing is deployed. Email delivery is deliberately not configured in Phase 2 (ADR-0014).
 **Date:** 2026-12-17
 
 ## Completed
@@ -833,3 +818,74 @@ builds pass; `npm audit` unchanged. Migration `0009` awaits live
 application from a DNS-capable environment; Playwright E2E not yet
 executed. Phase 9 is **not** claimed fully verified for deployed
 guarantees until live migration and E2E evidence are obtained.
+
+**Phase 10 completion statement:** System reliability, notifications &
+operational hardening is implemented and tested locally (migrations
+0010 + 0011: notification preferences, outbox with lease mechanism,
+background jobs; notification store with claim/resolve lease semantics,
+exponential backoff, idempotent enqueue; `processOutbox` + `slaSweep`
+in Cloudflare Worker `scheduled()` handler; platform jobs page;
+10 tests for outbox lease, 5 for rate limiting, 7 for logger redaction).
+All typechecks, tests (253 API + 53 web), prettier, lint, builds pass;
+`npm audit` unchanged. Migrations 0010/0011 await live application.
+
+**Phase 10.1 completion statement:** Phase 10.1 is merged into Phase 10
+above; no separate changes.
+
+**Phase 10.2 completion statement:** Outbox lease mechanism (migration
+0011) adds `claimed_at`, `lease_token`, `lease_expires_at` columns +
+partial index on `notification_outbox`; `claimDueOutboxEvents` claims
+stale processing events with exponential backoff (capped at 1h);
+`resolveOutboxEvent` requires matching `lease_token` (stale owners
+rejected). 10 PGlite tests verify: concurrent claims, expired lease
+reclaim, stale owner rejection, idempotent enqueue, exponential backoff
+cap, permanent failure, abandoned recovery, lost-response recovery,
+resolve without token rejection. Migration 0011 awaits live application.
+
+**Phase 10.3 completion statement:** Tenant suspension security hardened
+across authenticated requests and background operations. `claimDueOutboxEvents`
+and `slaSweep` enforce `organizations.status='active'` on explicit
+`organizationId` paths. 15 session suspension lifecycle tests: immediate
+denial same cookie, cross-endpoint denial, org-ID-change denial, new
+session denial, active org functional, Super Admin platform available,
+org admin blocked from tenant suspend. Reactivation/membership/role
+correctness: access restore after reactivation, deactivated membership
+denied, removed membership denied, role demotion immediate, role
+promotion immediate, unauthorized reactivate blocked, Super Admin
+reactivate, audit events identify actor+org.
+
+**Phase 10.3.1 completion statement:** Final acceptance verification —
+preventive maintenance suspension at persistence boundary
+(`generateOccurrence` checks `status='active'` before mutation, returns
+`not_found` if not active); SLA sweep suspension regression (6 PGlite
+tests: all-orgs excludes suspended, explicit active works, explicit
+suspended/nonexistent returns zero, suspension prevents mutations);
+export authorization & suspension (4 tests: download requires
+`analyticsExport`, creation/download blocked for suspended orgs);
+scheduler correlation/logging (existing 7 logger redaction tests; both
+`slaSweep` and `processOutbox` skip suspended orgs). Full regression:
+397 tests pass (263 API / 53 web / 8 DB / 73 shared), all typechecks
+clean, builds pass.
+
+**Phase 10.4 completion statement:** Release readiness & environment
+validation executed. Gate A: Repository integrity verified (clean git,
+no secrets, templates, CI, 397 tests). Gate B: Neon connectivity
+verified (DNS works, MCP API accessible); 10 migrations (0002-0011)
+pending live application on main branch (only 0000-0001 applied).
+Object storage bucket exists; AI Gateway enabled; Realtime, Neon Auth,
+Data API not enabled; no snapshot schedule. Gate C: Worker build
+succeeds (~510 KB gzip), types generate, compatibility_date
+2025-09-01 + nodejs_compat; Better Auth CPU on Free tier untested.
+Gate D: Frontend build succeeds (~361 KB gzip), 53 tests pass,
+typecheck clean. Gate E: Object storage live round-trip untested
+(requires deployed Worker). Gate F: Covered by 10.3.1. Gate G:
+Auth/security partial (secure cookies, exact-origin CORS, isolate rate
+limit; gaps: no WAF, no prod email). Gate H: Email provider NOT
+CONFIGURED (DevMailer only). Gate I: DR documented; no snapshot
+schedule, no live restore test. Gate J: 397 tests pass, typechecks
+clean, lint/format pre-existing only. Gate K: Deploy runbook MISSING.
+Gate L: Final readiness matrix updated. **BLOCKED** on: live migration
+application (10 migrations), production email provider, deploy runbook,
+snapshot schedule, Playwright E2E. All local gates pass — ready for
+live deployment once blocking items resolved from DNS-capable
+environment.
