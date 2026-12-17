@@ -488,13 +488,9 @@ export function createDrizzleNotificationsStore(db: FixFlowDb): NotificationsSto
       const rows = rowsOf(
         await db.execute(sql`
           WITH to_claim AS (
-            SELECT n.id FROM notification_outbox n
-            ${
-              args.organizationId
-                ? sql``
-                : sql`JOIN organizations o ON o.id = n.organization_id AND o.status = 'active'`
-            }
-            WHERE (
+        SELECT n.id FROM notification_outbox n
+        JOIN organizations o ON o.id = n.organization_id AND o.status = 'active'
+        WHERE (
                   n.status = 'pending'
                   OR (n.status = 'processing' AND n.lease_expires_at <= now())
                 )

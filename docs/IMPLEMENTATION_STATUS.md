@@ -1,6 +1,6 @@
 # Implementation Status
 
-**Phase:** 10.2 — Production Readiness Verification & Release Gate (adds outbox lease mechanism/stale-owner protection/exponential backoff on migration `0011`, scheduled outbox processing in Worker cron, org-suspension checks in background ops, rate-limiting and logging redaction tests)
+**Phase:** 10.3 — Tenant Suspension Security & Final Operational Acceptance (adds org-suspension enforcement on explicit organizationId paths in claimDueOutboxEvents and slaSweep, plus regression tests)
 **Status:** Implemented locally (Phase 4 preserved: `d02a7e2`…`bfd7bb9`; Phase 3 preserved: `3134c45`, `21160ac`,
 `88de909`; Phase 2 `8db1732`, Phase 2 frontend `09aa444`, Phase 2.1
 `91f9d4b`…`4f92e29` preserved; Phase 5 `9aafcc8`, `5edc9d8`, `6b3cbfb`, `36de60f` preserved; Phase 6 preserved).
@@ -675,12 +675,14 @@ DevMailer for auth).
       permanent failure, abandoned recovery, lost-response, no-token
       reject) in `test/outbox-lease.test.ts`; logging redaction suite
       (7 tests) in `test/logger-redaction.test.ts`; rate-limit suite
-      (5 tests) in `test/rate-limit.test.ts`; API total
-      237 passing (23 test files); web 53 passing
+      (5 tests) in `test/rate-limit.test.ts`; outbox suspension
+      enforcement test (1 test: explicit orgId skips suspended orgs)
+      appended to `test/notifications-reliability-pglite.test.ts`; API total
+      238 passing (23 test files); web 53 passing
 - [x] Quality gates: `tsc --noEmit` 0 errors on api + web + shared;
       prettier all files pass; eslint all changed files pass (2
       pre-existing web `api.ts` unused-import errors on clean main);
-      237 API + 53 web tests pass; web `vite build` OK (~1.3 MB gzip);
+      238 API + 53 web tests pass; web `vite build` OK (~1.3 MB gzip);
       `npm audit` unchanged (4 pre-existing moderate dev-only
       `esbuild` entries)
 - [~] Live migration application: `0010` and `0011` await live application
@@ -701,10 +703,22 @@ limiting with `X-RateLimit-*` headers, structured `http_request`/
 `http_error` logging, `/health/live` + enhanced `/ready` with migration
 count, frontend preferences page + super-admin jobs page, all web API
 client functions, routing + nav registration, background ops skip
-suspended organizations). All typechecks, tests (237 API + 53 web),
+suspended organizations). All typechecks, tests (238 API + 53 web),
 prettier, lint, and builds pass; `npm audit` unchanged. Migration `0010`
 and `0011` await live application from a DNS-capable environment;
 Playwright E2E not yet executed. Phase 10.2 is **not** claimed fully
+verified for deployed guarantees until live migration and E2E evidence
+are obtained.
+
+**Phase 10.3 completion statement:** Tenant suspension security is hardened
+across explicit-organization-ID background-operation paths. `claimDueOutboxEvents`
+now always joins `organizations` on `status='active'` (previously skipped
+the check when an explicit `organizationId` was supplied), and `slaSweep`
+returns empty when an explicit `organizationId` targets a suspended or
+archived org. Regression test added (explicit orgId skips suspended orgs).
+All typechecks, tests (238 API + 53 web), prettier, lint, and builds pass;
+`npm audit` unchanged. Migrations `0010`/`0011` await live application;
+Playwright E2E not yet executed. Phase 10.3 is **not** claimed fully
 verified for deployed guarantees until live migration and E2E evidence
 are obtained.
 

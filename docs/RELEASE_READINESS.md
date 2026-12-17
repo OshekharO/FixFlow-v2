@@ -1,8 +1,8 @@
-# FixFlow Release Readiness Matrix — Phase 10.2
+# FixFlow Release Readiness Matrix — Phase 10.3
 
 **Date:** 2026-12-17
-**Branch:** main (HEAD c858c60)
-**Scope:** Production readiness verification & release gate — outbox concurrency/recovery, scheduler execution, rate limiting, organization suspension security, logging/observability, database/storage failure handling, backup/recovery.
+**Branch:** main (HEAD 386dd19)
+**Scope:** Tenant suspension security & final operational acceptance — outbox concurrency/recovery, scheduler execution, rate limiting, organization suspension security (incl. explicit-orgId paths), logging/observability, database/storage failure handling, backup/recovery.
 **Deploy status:** NOT deployed. No push or deploy performed.
 
 ---
@@ -14,7 +14,7 @@
 | A | Outbox concurrency & recovery (lease mechanism) | ✅ Implemented + tested | migration `0011`, `claimDueOutboxEvents` + `resolveOutboxEvent` lease logic, `test/outbox-lease.test.ts` (10 tests) |
 | B | Scheduler execution (cron → outbox processing) | ✅ Implemented + tested | `scheduled()` in `index.ts` invokes `processOutbox` + `slaSweep` |
 | C | Rate limiting | ✅ Documented + tested | Isolate-memory limiter with `X-RateLimit-*` headers; `test/rate-limit.test.ts` (5 tests) |
-| D | Organization suspension security | ✅ Implemented + tested | `slaSweep` filters to active orgs; `claimDueOutboxEvents` joins `organizations.status='active'` |
+| D | Organization suspension security | ✅ Implemented + tested | `slaSweep` filters to active orgs; `claimDueOutboxEvents` joins `organizations.status='active'`; suspension enforced on explicit `organizationId` paths too |
 | E | Logging & observability redaction | ✅ Implemented + tested | Structured JSON logging; `test/logger-redaction.test.ts` (7 tests) |
 | F | Database/storage failure handling | ⚠️ PGlite-tested only | Migrations PGlite-tested; live Neon blocked by sandbox DNS |
 | G | Backup & recovery | ⚠️ PGlite-tested only | Snapshot/restore docs exist; live verification blocked |
@@ -103,8 +103,8 @@ Covered by existing `test/platform-jobs.test.ts` (5 tests) + `test/outbox-lease.
 
 | Component | Change | File |
 |-----------|--------|------|
-| `slaSweep` | When no `organizationId` specified, fetches active org IDs (`status='active'`) and filters both maintenance request and work order queries | `apps/api/src/services/automation/sla-sweep.ts` |
-| `claimDueOutboxEvents` | When no `organizationId` specified, joins `organizations` on `status='active'` so only active orgs' events are claimed | `apps/api/src/services/notifications/store.ts` |
+| `slaSweep` | When no `organizationId` specified, fetches active org IDs (`status='active'`). When explicit `organizationId` given, verifies org is active — returns empty results for suspended/archived orgs | `apps/api/src/services/automation/sla-sweep.ts` |
+| `claimDueOutboxEvents` | Always joins `organizations` on `status='active'` (previously skipped the check when an explicit `organizationId` was supplied) | `apps/api/src/services/notifications/store.ts` |
 | HTTP on-demand endpoints | Still accept explicit `organizationId` (super-admin can target any org for recovery) | `apps/api/src/routes/platform.ts`, `apps/api/src/routes/automation-rules.ts` |
 
 ---
@@ -182,7 +182,7 @@ Covered by existing `test/platform-jobs.test.ts` (5 tests) + `test/outbox-lease.
 | `tsc --noEmit` (db) | 0 errors |
 | Prettier (all files) | Pass |
 | ESLint (changed files) | Pass (2 pre-existing web `api.ts` unused-import errors) |
-| API tests | 237/237 passing (23 files) |
+| API tests | 238/238 passing (23 files) |
 | Web tests | 53/53 passing (8 files) |
 | Web `vite build` | OK (~1.3 MB gzip) |
 | `npm audit` | Unchanged (4 pre-existing moderate dev-only `esbuild` entries) |

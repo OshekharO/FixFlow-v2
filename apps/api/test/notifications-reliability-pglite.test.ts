@@ -142,6 +142,53 @@ describe('Phase 10: Reliability store (PGlite)', () => {
     expect(again[0]!.eventId).toBe('evt-pg-2');
   });
 
+  it('claimDueOutboxEvents skips suspended organizations even with explicit orgId', async () => {
+    const db = await makeDb();
+    await db.execute(
+      `INSERT INTO organizations (id, name, slug, status)
+       VALUES ('aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', 'Active Org', 'active-org', 'active')
+       ON CONFLICT (id) DO NOTHING`,
+    );
+    await db.execute(
+      `INSERT INTO organizations (id, name, slug, status)
+       VALUES ('bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb', 'Suspended Org', 'suspended-org', 'suspended')
+       ON CONFLICT (id) DO NOTHING`,
+    );
+    const store = createDrizzleNotificationsStore(db);
+
+    // Separate pending events so each claim scenario has its own unclaimed event.
+    await store.createOutboxEvent({
+      organizationId: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa',
+      eventId: 'evt-susp-active-1',
+      eventType: 'request.assigned',
+      recipientMembershipId: null,
+      payload: {},
+    });
+    await store.createOutboxEvent({
+      organizationId: 'bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb',
+      eventId: 'evt-susp-suspended-1',
+      eventType: 'request.assigned',
+      recipientMembershipId: null,
+      payload: {},
+    });
+
+    // Claiming for the suspended org explicitly returns nothing — suspension
+    // is enforced even when an explicit organizationId is supplied.
+    const suspendedClaimed = await store.claimDueOutboxEvents({
+      organizationId: 'bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb',
+      limit: 10,
+    });
+    expect(suspendedClaimed).toHaveLength(0);
+
+    // Claiming for the active org returns its unclaimed event.
+    const activeClaimed = await store.claimDueOutboxEvents({
+      organizationId: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa',
+      limit: 10,
+    });
+    expect(activeClaimed).toHaveLength(1);
+    expect(activeClaimed[0]!.eventId).toBe('evt-susp-active-1');
+  });
+
   it('background jobs: create, claim, resolve, list with filters', async () => {
     const db = await makeDb();
     await seedFixture(db);

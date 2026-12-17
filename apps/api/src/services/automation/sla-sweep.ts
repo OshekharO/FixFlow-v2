@@ -369,6 +369,23 @@ export async function slaSweep(
         .from(organizations)
         .where(eq(organizations.status, 'active'));
       organizationIds = activeOrgs.map((o) => o.id);
+    } else {
+      // Explicit org: verify it is active; suspended/archived orgs are skipped
+      // so the sweep never acts on behalf of a suspended organization.
+      const org = await db
+        .select({ id: organizations.id, status: organizations.status })
+        .from(organizations)
+        .where(eq(organizations.id, input.organizationId))
+        .limit(1);
+      if (org.length === 0 || org[0]!.status !== 'active') {
+        return {
+          breached: 0,
+          escalated: 0,
+          warnings: 0,
+          resolved: 0,
+          notifications: 0,
+        };
+      }
     }
 
     const reqResult = await sweepRequests(db, input.organizationId, organizationIds);
