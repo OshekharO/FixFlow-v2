@@ -154,9 +154,10 @@ function commonOptions(options: CreateAuthOptions, isTestMemory: boolean) {
       enabled: true,
       minPasswordLength: 10,
       maxPasswordLength: 128,
-      // No production mailer in Phase 2 (ADR-0014): requiring verification
-      // would brick sign-in. Flip to true when Phase 7 wires delivery.
-      requireEmailVerification: false,
+      // Require email verification for production security.
+      // DevMailer logs the verification link; Mailjet delivers it in production.
+      // Disabled in non-production (tests/dev) so sign-up creates a session immediately.
+      requireEmailVerification: production,
       sendResetPassword: async ({
         user,
         url,

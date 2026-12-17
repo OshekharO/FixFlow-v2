@@ -13,6 +13,7 @@ import WorkOrderDetailPage from '@/routes/work-orders/WorkOrderDetailPage';
 import TechniciansPage from '@/routes/work-orders/TechniciansPage';
 import LocationsPage from '@/routes/locations/LocationsPage';
 import AssetsPage from '@/routes/assets/AssetsPage';
+import NewAssetPage from '@/routes/assets/NewAssetPage';
 import PreventiveMaintenancePage from '@/routes/preventive-maintenance/PreventiveMaintenancePage';
 import NotFoundPage from '@/routes/NotFoundPage';
 import AutomationRulesPage from '@/routes/automation/AutomationRulesPage';
@@ -34,6 +35,7 @@ import LoginPage from '@/routes/auth/LoginPage';
 import RegisterPage from '@/routes/auth/RegisterPage';
 import ResetPasswordPage from '@/routes/auth/ResetPasswordPage';
 import VerifyEmailPage from '@/routes/auth/VerifyEmailPage';
+import AcceptInvitationPage from '@/routes/auth/AcceptInvitationPage';
 
 const router = createBrowserRouter([
   {
@@ -46,6 +48,7 @@ const router = createBrowserRouter([
           { path: '/register', element: <RegisterPage /> },
           { path: '/forgot-password', element: <ForgotPasswordPage /> },
           { path: '/reset-password', element: <ResetPasswordPage /> },
+          { path: '/accept-invitation/:invitationId', element: <AcceptInvitationPage /> },
         ],
       },
       { path: '/verify-email', element: <VerifyEmailPage /> },
@@ -64,6 +67,10 @@ const router = createBrowserRouter([
           {
             path: ROUTES.assets,
             element: <AssetsPage />,
+          },
+          {
+            path: ROUTES.assetNew,
+            element: <NewAssetPage />,
           },
           {
             path: ROUTES.preventiveMaintenance,

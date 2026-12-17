@@ -384,6 +384,10 @@ export class MemoryIdentityStore implements IdentityStore {
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
+  async getInvitationById(invitationId: string) {
+    return this.invitations.get(invitationId) ?? null;
+  }
+
   async createInvitation(args: {
     organizationId: string;
     email: string;

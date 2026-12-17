@@ -165,6 +165,7 @@ export interface IdentityStore {
     ipAddress?: string | null;
   }): Promise<MemberMutationResult>;
   listInvitations(organizationId: string): Promise<OrganizationInvitationView[]>;
+  getInvitationById(invitationId: string): Promise<OrganizationInvitationView | null>;
   createInvitation(args: {
     organizationId: string;
     email: string;
@@ -723,6 +724,16 @@ export function createDrizzleIdentityStore(db: FixFlowDb): IdentityStore {
         .where(eq(organizationInvitations.organizationId, organizationId))
         .orderBy(desc(organizationInvitations.createdAt));
       return rows.map(toOrganizationInvitationView);
+    },
+
+    async getInvitationById(invitationId) {
+      const [row] = await db
+        .select()
+        .from(organizationInvitations)
+        .where(eq(organizationInvitations.id, invitationId))
+        .limit(1);
+      if (!row) return null;
+      return toOrganizationInvitationView(row);
     },
 
     async createInvitation(args) {

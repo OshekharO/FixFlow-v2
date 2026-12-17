@@ -23,6 +23,7 @@ CREATE TABLE "asset_categories" (
 	"description" text,
 	"is_active" boolean DEFAULT true NOT NULL,
 	"sort_order" integer DEFAULT 0 NOT NULL,
+	"version" integer DEFAULT 1 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );--> statement-breakpoint
@@ -37,10 +38,11 @@ CREATE TABLE "assets" (
 	"manufacturer" text,
 	"model" text,
 	"purchase_date" timestamp with time zone,
-	"purchase_cost" text,
+	"purchase_cost" numeric,
 	"warranty_expires_at" timestamp with time zone,
 	"status" "asset_status" DEFAULT 'active' NOT NULL,
 	"notes" text,
+	"version" integer DEFAULT 1 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );--> statement-breakpoint
@@ -53,6 +55,7 @@ CREATE TABLE "maintenance_categories" (
 	"sla_policy_id" uuid,
 	"is_active" boolean DEFAULT true NOT NULL,
 	"sort_order" integer DEFAULT 0 NOT NULL,
+	"version" integer DEFAULT 1 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );--> statement-breakpoint

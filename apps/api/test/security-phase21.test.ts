@@ -151,7 +151,10 @@ describe('Phase 2.1 security verification', () => {
 
   it('sets Secure + SameSite=None session cookies in production', async () => {
     const prod = await makeFixture({ env: { APP_ENV: 'production' } });
-    const res = await prod.req('/api/v1/auth/sign-up/email', {
+
+    // Sign up creates an unverified user; no session cookie is set until
+    // email is verified (requireEmailVerification: true in production).
+    const signUpRes = await prod.req('/api/v1/auth/sign-up/email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
       body: JSON.stringify({
@@ -160,8 +163,29 @@ describe('Phase 2.1 security verification', () => {
         password: 'correct-horse-10',
       }),
     });
-    expect(res.status).toBe(200);
-    const setCookie = (res.headers.getSetCookie?.() ?? []).join('\n');
+    expect(signUpRes.status).toBe(200);
+
+    // Complete email verification via the emailed token link.
+    const mail = prod.mailer.messages.find((m) => m.kind === 'verification');
+    expect(mail).toBeDefined();
+    const verifyUrl = new URL(mail!.url);
+    const verifyRes = await prod.req(`${verifyUrl.pathname}${verifyUrl.search}`, {
+      headers: { Origin: ORIGIN },
+    });
+    expect([200, 302, 303]).toContain(verifyRes.status);
+
+    // Sign in now that email is verified — this creates the session cookie.
+    const signInRes = await prod.req('/api/v1/auth/sign-in/email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
+      body: JSON.stringify({
+        email: 'prod@example.com',
+        password: 'correct-horse-10',
+      }),
+    });
+    expect(signInRes.status).toBe(200);
+
+    const setCookie = (signInRes.headers.getSetCookie?.() ?? []).join('\n');
     expect(setCookie).toContain('HttpOnly');
     expect(setCookie).toContain('Secure');
     expect(setCookie).toContain('SameSite=None');

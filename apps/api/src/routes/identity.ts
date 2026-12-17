@@ -548,7 +548,7 @@ export function identityRoutes(deps: AppDeps) {
 
       // Send invitation email (non-blocking: failure is logged but doesn't fail the request)
       try {
-        const acceptUrl = `${c.env.BETTER_AUTH_URL ?? ''}/accept-invitation/${invitation.id}`;
+        const acceptUrl = `${c.env.FRONTEND_URL ?? c.env.BETTER_AUTH_URL ?? ''}/accept-invitation/${invitation.id}`;
         await mailer.sendInvitation({
           to: email,
           url: acceptUrl,
@@ -607,6 +607,96 @@ export function identityRoutes(deps: AppDeps) {
         ipAddress: clientIp(c),
       });
       if (!ok) throw new AppError('not_found', 'Invitation not found', 404);
+      return c.json(successBody({ ok: true }, c.get('requestId')));
+    },
+  );
+
+  // ---- Unauthenticated invitation acceptance (guest flow) ----
+  // The invitation ID is a UUID secret that authorizes viewing/accepting.
+  // No session required: guests click an invitation link, view details,
+  // sign in / create an account, then accept.
+
+  routes.get(
+    '/organization/invitations/:invitationId',
+    async (c) => {
+      const store = deps.getStore?.(c.env) ?? null;
+      if (!store) throw new AppError('database_unavailable', 'Database is not configured', 503);
+      const invitationId = c.req.param('invitationId');
+      if (!uuidParam.safeParse(invitationId).success) {
+        throw new AppError('not_found', 'Invitation not found', 404);
+      }
+      const invitation = await store.getInvitationById(invitationId);
+      if (!invitation) {
+        throw new AppError('not_found', 'Invitation not found', 404);
+      }
+      const organization = await store.getOrganizationById(invitation.organizationId);
+      if (!organization) {
+        throw new AppError('not_found', 'Invitation not found', 404);
+      }
+      return c.json(
+        successBody(
+          {
+            id: invitation.id,
+            email: invitation.email,
+            role: invitation.role,
+            status: invitation.status,
+            expiresAt: invitation.expiresAt.toISOString(),
+            createdByMembershipId: invitation.createdByMembershipId,
+            createdAt: invitation.createdAt.toISOString(),
+            usedAt: invitation.usedAt ? invitation.usedAt.toISOString() : null,
+            organizationName: organization.name,
+          },
+          c.get('requestId'),
+        ),
+      );
+    },
+  );
+
+  routes.post(
+    '/organization/invitations/:invitationId/accept',
+    async (c) => {
+      const store = deps.getStore?.(c.env) ?? null;
+      if (!store) throw new AppError('database_unavailable', 'Database is not configured', 503);
+      const invitationId = c.req.param('invitationId');
+      if (!uuidParam.safeParse(invitationId).success) {
+        throw new AppError('not_found', 'Invitation not found', 404);
+      }
+
+      // Resolve the current user from the session if available (optional auth).
+      let userId: string | null = null;
+      try {
+        if (deps.getAuth) {
+          const auth = await deps.getAuth(c);
+          const session = await auth.api.getSession({ headers: c.req.raw.headers });
+          userId = session?.user?.id ?? null;
+        }
+      } catch {
+        // No valid session — userId stays null.
+      }
+      if (!userId) {
+        throw new AppError('unauthenticated', 'Authentication required', 401);
+      }
+
+      const profile = await store.getUserProfile(userId);
+      if (!profile || profile.deactivatedAt) {
+        throw new AppError('unauthenticated', 'Authentication required', 401);
+      }
+
+      // Look up the invitation to get its organizationId, then accept.
+      const invitation = await store.getInvitationById(invitationId);
+      if (!invitation) {
+        throw new AppError('not_found', 'Invitation not found', 404);
+      }
+      const ok = await store.acceptInvitation({
+        organizationId: invitation.organizationId,
+        invitationId,
+        userId,
+        actorUserId: userId,
+        ipAddress: clientIp(c),
+      });
+      if (!ok) {
+        throw new AppError('not_found', 'Invitation not found, expired, or not pending', 404);
+      }
       return c.json(successBody({ ok: true }, c.get('requestId')));
     },
   );

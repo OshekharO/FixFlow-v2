@@ -14,6 +14,7 @@ export const ROUTES = {
   technicians: '/technicians',
   locations: '/locations',
   assets: '/assets',
+  assetNew: '/assets/new',
   preventiveMaintenance: '/preventive-maintenance',
   reports: '/reports',
   automation: '/automation',
@@ -32,6 +33,8 @@ export const ROUTES = {
   settingsNotifications: '/settings/notifications',
   // Phase 10: Platform background jobs (Super Admin)
   superAdminJobs: '/super-admin/jobs',
+  // Invitation acceptance
+  acceptInvitation: '/accept-invitation/:invitationId',
 } as const;
 
 /** Concrete detail path for a persisted maintenance request. */
@@ -47,4 +50,14 @@ export function workOrderDetailPath(workOrderId: string): string {
 /** Concrete path for a platform organization detail page (Phase 9). */
 export function superAdminOrganizationPath(organizationId: string): string {
   return `/super-admin/organizations/${organizationId}`;
+}
+
+/** Concrete path for creating a new asset. */
+export function assetNewPath(): string {
+  return '/assets/new';
+}
+
+/** Concrete path for accepting an organization invitation. */
+export function acceptInvitationPath(invitationId: string): string {
+  return `/accept-invitation/${invitationId}`;
 }

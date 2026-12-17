@@ -14,6 +14,8 @@ export interface Bindings {
   /** Better Auth (secret server-side; URL is the public API origin). */
   BETTER_AUTH_SECRET?: string;
   BETTER_AUTH_URL?: string;
+  /** Frontend URL for invitation links and email callbacks. */
+  FRONTEND_URL?: string;
   /** Neon Object Storage (branch-scoped credential, server-side secret). */
   AWS_ENDPOINT_URL_S3?: string;
   AWS_ACCESS_KEY_ID?: string;

@@ -15,7 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input, selectClassName } from '@/components/ui/input';
 import { fetchData } from '@/lib/api';
-import { ROUTES } from '@/lib/routes';
+import { ROUTES, assetNewPath } from '@/lib/routes';
 import { useSession } from '@/lib/session';
 
 const PAGE_SIZE = 20;
@@ -136,7 +136,7 @@ export default function AssetsPage() {
           ) : null}
           {canManage ? (
             <Button asChild>
-              <Link to={ROUTES.assets}>
+              <Link to={assetNewPath()}>
                 <Plus aria-hidden />
                 New asset
               </Link>
@@ -231,7 +231,7 @@ export default function AssetsPage() {
           >
             {canManage ? (
               <Button asChild>
-                <Link to={ROUTES.assets}>New asset</Link>
+                <Link to={assetNewPath()}>New asset</Link>
               </Button>
             ) : null}
           </EmptyState>
