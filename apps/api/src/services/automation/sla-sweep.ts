@@ -357,14 +357,15 @@ async function sweepWorkOrders(
 export async function slaSweep(
   databaseUrl: string,
   input: SlaSweepInput = {},
+  db?: FixFlowDb,
 ): Promise<SlaSweepResult> {
-  const db = createDbFromUrl(databaseUrl);
+  const sweepDb = db ?? createDbFromUrl(databaseUrl);
   try {
     // When sweeping all organizations, skip suspended ones so background
     // operations do not act on behalf of a suspended org.
     let organizationIds: string[] | undefined;
     if (!input.organizationId) {
-      const activeOrgs = await db
+      const activeOrgs = await sweepDb
         .select({ id: organizations.id })
         .from(organizations)
         .where(eq(organizations.status, 'active'));
@@ -372,7 +373,7 @@ export async function slaSweep(
     } else {
       // Explicit org: verify it is active; suspended/archived orgs are skipped
       // so the sweep never acts on behalf of a suspended organization.
-      const org = await db
+      const org = await sweepDb
         .select({ id: organizations.id, status: organizations.status })
         .from(organizations)
         .where(eq(organizations.id, input.organizationId))
@@ -388,8 +389,8 @@ export async function slaSweep(
       }
     }
 
-    const reqResult = await sweepRequests(db, input.organizationId, organizationIds);
-    const woResult = await sweepWorkOrders(db, input.organizationId, organizationIds);
+    const reqResult = await sweepRequests(sweepDb, input.organizationId, organizationIds);
+    const woResult = await sweepWorkOrders(sweepDb, input.organizationId, organizationIds);
     return {
       breached: reqResult.breached + woResult.breached,
       escalated: reqResult.escalated + woResult.escalated,

@@ -1,7 +1,7 @@
 import { and, count, desc, eq, ilike } from 'drizzle-orm';
 import { SQL, sql } from 'drizzle-orm';
 import type { FixFlowDb } from '@fixflow/db';
-import { assets, maintenanceCategories, maintenanceSchedules, slaPolicies } from '@fixflow/db';
+import { assets, maintenanceCategories, maintenanceSchedules, organizations, slaPolicies } from '@fixflow/db';
 import { computeNextDueAt } from '@fixflow/shared';
 import type { PMCadence } from '@fixflow/shared';
 
@@ -532,6 +532,19 @@ export function createDrizzlePreventiveMaintenanceStore(db: FixFlowDb): Preventi
       const now = new Date();
       if (!args.actor.membershipId) {
         throw new Error('membership_id_required');
+      }
+      // Enforce organization suspension at the persistence boundary. A
+      // suspended organization cannot generate occurrences, regardless of
+      // how the organizationId is supplied. This check happens before any
+      // mutation so nextDueAt is not advanced and no request/work order
+      // is created for a suspended org.
+      const org = await db
+        .select({ id: organizations.id, status: organizations.status })
+        .from(organizations)
+        .where(eq(organizations.id, args.organizationId))
+        .limit(1);
+      if (org.length === 0 || org[0]!.status !== 'active') {
+        return { result: 'not_found' };
       }
       const schedule = await getOne(args.organizationId, args.scheduleId);
       if (!schedule) return { result: 'not_found' };

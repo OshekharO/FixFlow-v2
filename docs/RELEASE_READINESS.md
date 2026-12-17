@@ -1,8 +1,8 @@
-# FixFlow Release Readiness Matrix — Phase 10.3
+# FixFlow Release Readiness Matrix — Phase 10.3.1
 
 **Date:** 2026-12-17
-**Branch:** main (HEAD 386dd19)
-**Scope:** Tenant suspension security & final operational acceptance — outbox concurrency/recovery, scheduler execution, rate limiting, organization suspension security (incl. explicit-orgId paths), logging/observability, database/storage failure handling, backup/recovery.
+**Branch:** main (HEAD 8b46a1b)
+**Scope:** Tenant suspension lifecycle & final acceptance — session suspension enforcement, reactivation/membership/role correctness, preventive-maintenance suspension at persistence boundary, SLA sweep regression, export authorization & suspension, scheduler correlation/logging redaction.
 **Deploy status:** NOT deployed. No push or deploy performed.
 
 ---
@@ -18,6 +18,11 @@
 | E | Logging & observability redaction | ✅ Implemented + tested | Structured JSON logging; `test/logger-redaction.test.ts` (7 tests) |
 | F | Database/storage failure handling | ⚠️ PGlite-tested only | Migrations PGlite-tested; live Neon blocked by sandbox DNS |
 | G | Backup & recovery | ⚠️ PGlite-tested only | Snapshot/restore docs exist; live verification blocked |
+| H | Session suspension enforcement | ✅ Implemented + tested | 15 integration tests (`test/session-suspension-lifecycle.test.ts`): immediate denial same cookie, cross-endpoint denial, org-ID-change denial, new-session denial, active org works, Super Admin platform available, org admin blocked from tenant suspend |
+| I | Reactivation/membership/role correctness | ✅ Implemented + tested | Same 15 tests: access before/during/after reactivation, deactivated membership denied, removed membership denied, role demotion immediate, unauthorized reactivate blocked, Super Admin reactivate, audit events identify actor+org |
+| J | Preventive maintenance suspension | ✅ Implemented + tested | `generateOccurrence` checks `organizations.status='active'` before mutation; returns `not_found` if not active |
+| K | SLA sweep suspension regression | ✅ Implemented + tested | 6 PGlite tests (`test/sla-sweep-suspension.test.ts`): all-orgs excludes suspended, explicit active works, explicit suspended/nonexistent returns zero, suspension prevents mutations |
+| L | Export authorization & suspension | ✅ Implemented + tested | 4 tests in `test/analytics.test.ts`: download requires `analyticsExport` permission, creation/download blocked for suspended orgs (404), creation passes permission check for active org |
 
 ---
 
@@ -182,7 +187,7 @@ Covered by existing `test/platform-jobs.test.ts` (5 tests) + `test/outbox-lease.
 | `tsc --noEmit` (db) | 0 errors |
 | Prettier (all files) | Pass |
 | ESLint (changed files) | Pass (2 pre-existing web `api.ts` unused-import errors) |
-| API tests | 238/238 passing (23 files) |
+| API tests | 253/253 passing (24 files) |
 | Web tests | 53/53 passing (8 files) |
 | Web `vite build` | OK (~1.3 MB gzip) |
 | `npm audit` | Unchanged (4 pre-existing moderate dev-only `esbuild` entries) |

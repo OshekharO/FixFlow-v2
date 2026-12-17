@@ -15,8 +15,10 @@ interface Fixture {
   signUp: (
     name: string,
     email: string,
+    platformRole?: 'user' | 'super_admin',
   ) => Promise<{ cookie: string; userId: string; res: Response }>;
   authed: (cookie: string, path: string, init?: RequestInit) => Promise<Response>;
+  suspendOrg: (cookie: string, orgId: string, reason?: string) => Promise<Response>;
 }
 
 async function makeFixture(): Promise<Fixture> {
@@ -40,11 +42,11 @@ async function makeFixture(): Promise<Fixture> {
 
   const req: Fixture['req'] = async (path, init) => await app.request(path, init, env);
 
-  const signUp: Fixture['signUp'] = async (name, email, password = 'correct-horse-10') => {
+  const signUp: Fixture['signUp'] = async (name, email, platformRole = 'user') => {
     const res = await req('/api/v1/auth/sign-up/email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
-      body: JSON.stringify({ name, email, password }),
+      body: JSON.stringify({ name, email, password: 'correct-horse-10' }),
     });
     const body = (await res.json()) as { user?: { id: string } };
     const setCookie = res.headers.getSetCookie?.() ?? [];
@@ -56,7 +58,7 @@ async function makeFixture(): Promise<Fixture> {
         email,
         name,
         emailVerified: false,
-        platformRole: 'user',
+        platformRole,
         deactivatedAt: null,
       };
       store.seedUser(profile);
@@ -75,7 +77,18 @@ async function makeFixture(): Promise<Fixture> {
       },
     });
 
-  return { store, env, req, signUp, authed };
+  const suspendOrg: Fixture['suspendOrg'] = async (cookie, orgId, reason) =>
+    req(`/api/v1/platform/organizations/${orgId}/suspend`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: ORIGIN,
+        Cookie: cookie,
+      },
+      body: reason ? JSON.stringify({ reason }) : null,
+    });
+
+  return { store, env, req, signUp, authed, suspendOrg };
 }
 
 async function createOrg(f: Fixture, cookie: string, name: string) {
@@ -227,5 +240,69 @@ describe('Phase 8 analytics routes', () => {
     expect(res.status).toBe(400);
     const body = await res.json();
     expect((body as { error?: { message?: string } }).error).toBeTruthy();
+  });
+
+  // ---------- Gate F: Export authorization & suspension ----------
+
+  it('export download requires analyticsExport permission', async () => {
+    const owner = await f.signUp('Owner', 'owner@example.com');
+    const { orgId } = await createOrg(f, owner.cookie, 'Acme Facilities');
+    const requester = await f.signUp('Rae Requester', 'requester@example.com');
+    seedMembership(f, orgId, requester.userId, 'requester');
+
+    const res = await f.authed(
+      requester.cookie,
+      analyticsPath('/reports/exports/00000000-0000-0000-0000-000000000000/download'),
+    );
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect((body as { error?: { code?: string } }).error?.code).toBe('forbidden');
+  });
+
+  it('export creation is blocked for suspended organizations', async () => {
+    const owner = await f.signUp('Owner', 'owner@example.com');
+    const { orgId } = await createOrg(f, owner.cookie, 'Acme Facilities');
+
+    const sa = await f.signUp('Super Admin', 'sa@example.com', 'super_admin');
+    const suspendRes = await f.suspendOrg(sa.cookie, orgId, 'Non-payment');
+    expect(suspendRes.status).toBe(200);
+
+    // Tenant-scoped export endpoint should return 404 for suspended org.
+    const res = await f.authed(owner.cookie, analyticsPath('/reports/exports'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reportType: 'overview' }),
+    });
+    expect(res.status).toBe(404);
+  });
+
+  it('export download is blocked for suspended organizations', async () => {
+    const owner = await f.signUp('Owner', 'owner@example.com');
+    const { orgId } = await createOrg(f, owner.cookie, 'Acme Facilities');
+
+    const sa = await f.signUp('Super Admin', 'sa@example.com', 'super_admin');
+    const suspendRes = await f.suspendOrg(sa.cookie, orgId, 'Non-payment');
+    expect(suspendRes.status).toBe(200);
+
+    const res = await f.authed(
+      owner.cookie,
+      analyticsPath('/reports/exports/00000000-0000-0000-0000-000000000000/download'),
+    );
+    expect(res.status).toBe(404);
+  });
+
+  it('export creation succeeds past permission check for active org with analyticsExport', async () => {
+    const owner = await f.signUp('Owner', 'owner@example.com');
+    await createOrg(f, owner.cookie, 'Acme Facilities');
+
+    // Active org with analyticsExport permission: passes permission check,
+    // fails at DB layer (no DATABASE_URL in test env) — not 403/404.
+    const res = await f.authed(owner.cookie, analyticsPath('/reports/exports'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reportType: 'overview' }),
+    });
+    expect(res.status).not.toBe(403);
+    expect(res.status).not.toBe(404);
   });
 });

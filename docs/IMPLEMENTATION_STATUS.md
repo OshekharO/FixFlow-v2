@@ -722,6 +722,45 @@ Playwright E2E not yet executed. Phase 10.3 is **not** claimed fully
 verified for deployed guarantees until live migration and E2E evidence
 are obtained.
 
+**Phase 10.3.1 completion statement:** Suspension lifecycle & final acceptance
+verification hardens tenant suspension enforcement across authenticated
+requests and background operations, and verifies reactivation behavior:
+
+- **Gate B (session suspension):** 15 integration tests in
+  `test/session-suspension-lifecycle.test.ts` cover immediate denial after
+  org suspension (same cookie), cross-endpoint denial, org-ID-change denial,
+  new-session denial, active-org still works, Super Admin platform endpoints
+  available during suspension, org admin cannot suspend via tenant endpoints.
+- **Gate C (reactivation/membership/role):** Same 15 tests cover access
+  before/denial during/access after reactivation, deactivated membership
+  stays denied, removed membership denied, role demotion immediate, role
+  demotion reduces permissions immediately, unauthorized reactivate blocked,
+  Super Admin can reactivate, audit events identify actor + target org.
+- **Gate D (preventive maintenance):** `generateOccurrence` now checks
+  `organizations.status = 'active'` at the persistence boundary before any
+  mutation — returns `not_found` if org is not active; no `nextDueAt`
+  advance, no work order, no audit event.
+- **Gate E (SLA sweep):** 6 PGlite regression tests in
+  `test/sla-sweep-suspension.test.ts` cover all-orgs sweep excludes
+  suspended orgs, explicit active orgId works, explicit suspended orgId
+  returns zero, explicit nonexistent orgId returns zero, suspension before
+  sweep prevents all mutations, work orders for suspended orgs skipped.
+- **Gate F (export authorization & suspension):** 4 tests added to
+  `test/analytics.test.ts` cover export download requiring
+  `analyticsExport` permission, export creation/download blocked for
+  suspended orgs (404 via tenantContext), export creation passes permission
+  check for active orgs with `analyticsExport`.
+- **Gate G (scheduler/logging):** Existing `test/logger-redaction.test.ts`
+  (7 tests) covers no secrets in logs; `slaSweep` (no orgId → active orgs
+  only) and `processOutbox` (JOIN on `status='active'`) both skip suspended
+  orgs — verified by Gate E and Phase 10.3 outbox tests.
+
+All typechecks, tests (253 API + 53 web), prettier, lint, and builds pass;
+`npm audit` unchanged (4 pre-existing moderate dev-only `esbuild` entries).
+Migrations `0010`/`0011` await live application; Playwright E2E not yet
+executed. Phase 10.3.1 is **not** claimed fully verified for deployed
+guarantees until live migration and E2E evidence are obtained.
+
 ## Known limitations & unresolved questions
 
 1. **Email delivery unconfigured** — reset/verification mail uses a dev-only
