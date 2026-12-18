@@ -166,6 +166,13 @@ export const platformOrganizationResponseSchema = z.object({
 
 export type PlatformOrganizationResponse = z.infer<typeof platformOrganizationResponseSchema>;
 
+export const platformMembershipResponseSchema = z.object({
+  ...membershipResponseSchema.shape,
+  organizationName: z.string(),
+});
+
+export type PlatformMembershipResponse = z.infer<typeof platformMembershipResponseSchema>;
+
 /** Phase 9: Platform overview metrics (Super Admin). */
 export const platformOverviewResponseSchema = z.object({
   totalOrganizations: z.number().int().nonnegative(),

@@ -1,10 +1,9 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { count, desc, eq } from 'drizzle-orm';
 import { type PlatformOrganizationResponse, type PlatformOverviewResponse } from '@fixflow/shared';
 import {
-  auditLogs,
   organizationInvitations,
   organizationMemberships,
   organizations,
@@ -17,7 +16,7 @@ import { AppError, successBody } from '../lib/errors.js';
 import { getStore, requireAuth, requireSuperAdmin } from '../middleware/auth.js';
 import { getNotificationsStore } from './notifications.js';
 import { processOutbox } from '../services/notifications/store.js';
-import { auditLogToJson, organizationToJson } from '../lib/serialize.js';
+import { auditLogToJson, membershipToJson, organizationToJson } from '../lib/serialize.js';
 import { clientIp } from '../middleware/rate-limit.js';
 import { backgroundJobListResponseSchema, backgroundJobStatusSchema } from '@fixflow/shared';
 
@@ -119,6 +118,78 @@ export function platformRoutes(deps: AppDeps) {
     );
   });
 
+  // ---- Platform organization members -------------------------------------------
+  routes.get('/organizations/:organizationId/members', async (c) => {
+    const store = getStore(c);
+    const organizationId = c.req.param('organizationId');
+    if (!uuidParam.safeParse(organizationId).success) {
+      throw new AppError('not_found', 'Organization not found', 404);
+    }
+    const org = await store.getOrganizationById(organizationId);
+    if (!org) throw new AppError('not_found', 'Organization not found', 404);
+    const members = await store.listMembers(organizationId);
+    return c.json(
+      successBody(
+        {
+          members: members.map((member) => ({
+            ...membershipToJson(member),
+            organizationName: org.name,
+          })),
+        },
+        c.get('requestId'),
+      ),
+    );
+  });
+
+  const setMembershipStatus = (status: 'active' | 'suspended') => async (c: Context<AppEnv>) => {
+    const store = getStore(c);
+    const profile = c.get('user')!;
+    const organizationId = c.req.param('organizationId')!;
+    const membershipId = c.req.param('membershipId')!;
+    if (!uuidParam.safeParse(organizationId).success || !uuidParam.safeParse(membershipId).success) {
+      throw new AppError('not_found', 'Member not found', 404);
+    }
+    const org = await store.getOrganizationById(organizationId);
+    if (!org) throw new AppError('not_found', 'Organization not found', 404);
+    const result = await store.setMembershipStatus({
+      organizationId,
+      membershipId,
+      status,
+      actorUserId: profile.id,
+      actorMembershipId: null,
+      ipAddress: clientIp(c),
+    });
+    if (result === 'not_found') throw new AppError('not_found', 'Member not found', 404);
+    if (result === 'last_owner_protected') {
+      throw new AppError(
+        'conflict',
+        'Cannot deactivate the last active organization administrator',
+        409,
+      );
+    }
+    const updated = await store.getMembershipById(organizationId, membershipId);
+    return c.json(
+      successBody(
+        {
+          membership: updated
+            ? { ...membershipToJson(updated), organizationName: org.name }
+            : null,
+        },
+        c.get('requestId'),
+      ),
+    );
+  };
+
+  routes.post(
+    '/organizations/:organizationId/members/:membershipId/deactivate',
+    setMembershipStatus('suspended'),
+  );
+
+  routes.post(
+    '/organizations/:organizationId/members/:membershipId/reactivate',
+    setMembershipStatus('active'),
+  );
+
   // ---- Organization update (platform) -----------------------------------------
   routes.patch(
     '/organizations/:organizationId',
@@ -202,29 +273,21 @@ export function platformRoutes(deps: AppDeps) {
 
   // ---- Platform audit logs -----------------------------------------------------
   routes.get('/audit-logs', async (c) => {
-    const databaseUrl = c.env.DATABASE_URL;
-    if (!databaseUrl) {
-      throw new AppError('database_unavailable', 'Database is not configured', 503);
-    }
-    const db = createDb(databaseUrl);
-
+    const store = getStore(c);
     const page = Math.max(1, Number(c.req.query('page') ?? '1') || 1);
     const pageSize = Math.min(100, Math.max(1, Number(c.req.query('pageSize') ?? '50') || 50));
 
     // Platform audit: all audit logs across all organizations, including
     // platform-level rows (organizationId null). Ordered by createdAt desc.
-    const [totalRow] = await db.select({ value: count() }).from(auditLogs);
-    const rows = await db
-      .select()
-      .from(auditLogs)
-      .orderBy(desc(auditLogs.createdAt))
-      .limit(pageSize)
-      .offset((page - 1) * pageSize);
-    const total = Number(totalRow?.value ?? 0);
+    const result = await store.listAllAuditLogs({
+      limit: pageSize,
+      offset: (page - 1) * pageSize,
+    });
+    const total = result.total;
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
     return c.json({
-      data: rows.map(auditLogToJson),
+      data: result.rows.map(auditLogToJson),
       meta: {
         requestId: c.get('requestId'),
         pagination: { page, pageSize, totalItems: total, totalPages },

@@ -32,6 +32,8 @@ export default function SuperAdminJobsPage() {
   const {
     data: jobsData,
     isLoading: jobsLoading,
+    isError: jobsError,
+    isFetching,
     refetch: refetchJobs,
   } = useQuery({
     queryKey: ['platform-jobs', filters.jobType, filters.status],
@@ -84,7 +86,31 @@ export default function SuperAdminJobsPage() {
         </div>
       </PageHeader>
 
-      {jobsLoading ? (
+      {jobsError ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <RefreshCw className="size-4 text-destructive" aria-hidden />
+              Could not load background jobs
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-wrap items-center gap-3">
+            <p className="text-sm text-text-secondary">
+              The jobs request failed. Please try again.
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={isFetching}
+              onClick={() => void refetchJobs()}
+            >
+<RefreshCw size={14} className={isFetching ? 'animate-spin' : ''} aria-hidden />
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
+      ) : jobsLoading ? (
         <div className="flex flex-col gap-2" role="status" aria-label="Loading jobs">
           {[0, 1, 2].map((i) => (
             <div key={i} className="h-20 animate-pulse rounded-lg bg-surface-hover" />
@@ -121,8 +147,8 @@ export default function SuperAdminJobsPage() {
           </div>
 
           <div className="flex flex-col gap-4">
-            <div className="flex flex-col sm:flex-row sm:items-end gap-2">
-              <div className="flex items-center gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:items-end">
+              <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
                 <span className="text-xs text-text-secondary font-medium">Job type</span>
                 <select
                   value={filters.jobType ?? ''}
@@ -132,7 +158,7 @@ export default function SuperAdminJobsPage() {
                       jobType: e.target.value || undefined,
                     }))
                   }
-                  className="text-xs bg-input border border-input rounded px-2 py-1 focus:outline-none"
+                  className="w-full text-xs bg-input border border-input rounded px-2 py-1 focus:outline-none sm:w-auto"
                 >
                   <option value="">All types</option>
                   {jobTypes.map((jt) => (
@@ -142,7 +168,7 @@ export default function SuperAdminJobsPage() {
                   ))}
                 </select>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
                 <span className="text-xs text-text-secondary font-medium">Status</span>
                 <select
                   value={filters.status ?? ''}
@@ -152,7 +178,7 @@ export default function SuperAdminJobsPage() {
                       status: e.target.value || undefined,
                     }))
                   }
-                  className="text-xs bg-input border border-input rounded px-2 py-1 focus:outline-none"
+                  className="w-full text-xs bg-input border border-input rounded px-2 py-1 focus:outline-none sm:w-auto"
                 >
                   <option value="">All statuses</option>
                   {statusValues.map((s) => (

@@ -124,3 +124,7 @@ No separate `/api/v1/users` route exists. User management is handled through ide
 | Not tested | 8 |
 
 **All previously failing modules (assets, analytics) are now passing.** The assets module was broken by schema drift (missing `version` column, `purchase_cost` type mismatch) — fixed via idempotent migration 0012 applied to production. The analytics module was broken by Drizzle parameterization bugs (`NOT IN` with pre-quoted string, `date_trunc` field as parameter, invalid `ORDER BY count()`) — fixed and deployed.
+
+## Final Verification Status (2026-12-18)
+
+This first-pass audit is historical. Final verification covered the previously untested route families live and recorded **no FAIL**: auth/email 36/36, invitation acceptance 12/12, migration/`0012` runtime clean, super-admin UI/API PASS, all core modules PASS, and security boundaries PASS. See `FINAL_VERIFICATION_REPORT.md` for the current matrix. Residual gaps are limited to live mailbox delivery/body, invitation expiry/duplicate, direct `0012` re-execution, expired-token live checks, and fresh credential sign-in for accounts whose passwords are not retained.

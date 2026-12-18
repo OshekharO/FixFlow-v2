@@ -25,6 +25,7 @@ import OrganizationPage from '@/routes/OrganizationPage';
 import ReportsPage from '@/routes/reports/ReportsPage';
 import SuperAdminDashboardPage from '@/routes/super-admin/SuperAdminDashboardPage';
 import SuperAdminOrganizationsPage from '@/routes/super-admin/SuperAdminOrganizationsPage';
+import SuperAdminOrganizationDetailPage from '@/routes/super-admin/SuperAdminOrganizationDetailPage';
 import SuperAdminAuditLogsPage from '@/routes/super-admin/SuperAdminAuditLogsPage';
 import SuperAdminJobsPage from '@/routes/super-admin/SuperAdminJobsPage';
 import OrganizationSettingsPage from '@/routes/settings/OrganizationSettingsPage';
@@ -114,7 +115,7 @@ const router = createBrowserRouter([
           },
           {
             path: `${ROUTES.superAdminOrganizations}/:organizationId`,
-            element: <SuperAdminOrganizationsPage />,
+            element: <SuperAdminOrganizationDetailPage />,
           },
           {
             path: ROUTES.superAdminAuditLogs,

@@ -279,7 +279,7 @@ export default function PreventiveMaintenanceNewPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form className="grid min-w-0 grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3" onSubmit={handleSubmit}>
+          <form className="grid min-w-0 w-full grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3" onSubmit={handleSubmit}>
             <div className="sm:col-span-2 lg:col-span-3">
               <label htmlFor="assetId">Asset <span className="text-destructive">*</span></label>
               <select
@@ -389,11 +389,11 @@ export default function PreventiveMaintenanceNewPage() {
               </select>
             </div>
 
-            <div className="sm:col-span-2 lg:col-span-3 flex items-center gap-3">
-              <Button type="submit" disabled={createMutation.isPending || !formData.assetId || !formData.name || !formData.nextDueAt}>
-                {createMutation.isPending ? 'Creating…' : 'Create schedule'}
+<div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:col-span-2 lg:col-span-3">
+              <Button type="submit" className="w-full sm:w-auto" disabled={createMutation.isPending || !formData.assetId || !formData.name || !formData.nextDueAt}>
+                {createMutation.isPending ? 'Creating...' : 'Create schedule'}
               </Button>
-              <Button type="button" variant="secondary" asChild disabled={createMutation.isPending}>
+              <Button type="button" variant="secondary" asChild className="w-full sm:w-auto" disabled={createMutation.isPending}>
                 <Link to={ROUTES.preventiveMaintenance}>Cancel</Link>
               </Button>
             </div>

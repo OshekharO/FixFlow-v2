@@ -194,6 +194,10 @@ export interface IdentityStore {
     organizationId: string,
     page: { limit: number; offset: number },
   ): Promise<{ rows: AuditLogView[]; total: number }>;
+  listAllAuditLogs(page: { limit: number; offset: number }): Promise<{
+    rows: AuditLogView[];
+    total: number;
+  }>;
 }
 
 function rowsOf(result: unknown): Array<Record<string, unknown>> {
@@ -586,6 +590,30 @@ export function createDrizzleIdentityStore(db: FixFlowDb): IdentityStore {
         .offset(page.offset);
       return {
         total: totalRow?.value ?? 0,
+        rows: rows.map((r) => ({
+          id: r.id,
+          organizationId: r.organizationId,
+          actorUserId: r.actorUserId,
+          action: r.action,
+          entityType: r.entityType,
+          entityId: r.entityId,
+          metadata: r.metadata ?? {},
+          createdAt: r.createdAt,
+        })),
+      };
+    },
+
+    async listAllAuditLogs(page) {
+      const [totalRow] = await db.select({ value: count() }).from(auditLogs);
+      const rows = await db
+        .select()
+        .from(auditLogs)
+        .orderBy(desc(auditLogs.createdAt))
+        .limit(page.limit)
+        .offset(page.offset);
+      const total = Number(totalRow?.value ?? 0);
+      return {
+        total,
         rows: rows.map((r) => ({
           id: r.id,
           organizationId: r.organizationId,

@@ -91,6 +91,10 @@
 
 **No critical blockers remain.** All previously failing modules (assets, analytics) are now passing.
 
+## Final Verification Status (2026-12-18)
+
+This first-pass smoke test is historical. Final verification extended coverage to the previously untested route families and recorded **no FAIL**: auth/email 36/36, invitation acceptance 12/12, migration/`0012` runtime clean, super-admin UI/API PASS, all core modules PASS, and security boundaries PASS. See `FINAL_VERIFICATION_REPORT.md` for the current matrix. Residual gaps are limited to live mailbox delivery/body, invitation expiry/duplicate, direct `0012` re-execution, expired-token live checks, and fresh credential sign-in for accounts whose passwords are not retained.
+
 ## Test Evidence
 
 Sign-in response (truncated):

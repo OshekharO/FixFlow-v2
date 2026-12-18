@@ -1,6 +1,6 @@
 import { useState, FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Mail, Clock } from 'lucide-react';
+import { Mail, Clock, RefreshCw } from 'lucide-react';
 import { PERMISSIONS } from '@fixflow/shared';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
@@ -89,7 +89,29 @@ export default function OrganizationInvitationsPage() {
     return (
       <div className="flex min-w-0 flex-col gap-6">
         <h1 className="text-2xl font-semibold tracking-tight">Invitations</h1>
-        <p className="text-sm text-text-secondary">Could not load invitations. Please refresh.</p>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <RefreshCw className="size-4 text-destructive" aria-hidden />
+              Could not load invitations
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-wrap items-center gap-3">
+            <p className="text-sm text-text-secondary">
+              The invitation list could not be loaded. Please try again.
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={invitationsQuery.isFetching}
+              onClick={() => void invitationsQuery.refetch()}
+            >
+              <RefreshCw className="size-4" aria-hidden />
+              Refresh
+            </Button>
+          </CardContent>
+        </Card>
       </div>
     );
   }

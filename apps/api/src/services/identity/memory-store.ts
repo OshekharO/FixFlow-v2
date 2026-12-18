@@ -278,6 +278,16 @@ export class MemoryIdentityStore implements IdentityStore {
     };
   }
 
+  async listAllAuditLogs(page: { limit: number; offset: number }) {
+    const rows = this.audits
+      .slice()
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return {
+      total: rows.length,
+      rows: rows.slice(page.offset, page.offset + page.limit),
+    };
+  }
+
   async listOrganizations(): Promise<OrganizationView[]> {
     return Array.from(this.organizations.values()).sort((a, b) => a.name.localeCompare(b.name));
   }

@@ -11,6 +11,7 @@ import {
   organizationInvitationResponseSchema,
   organizationSettingsResponseSchema,
   organizationSettingsUpdateSchema,
+  platformMembershipResponseSchema,
   platformOrganizationResponseSchema,
   platformOverviewResponseSchema,
   readyResponseSchema,
@@ -37,6 +38,7 @@ import {
   type NotificationPreferencesResponse,
   type OverviewMetricsResponse,
   type PlatformOrganizationResponse,
+  type PlatformMembershipResponse,
   type PlatformOverviewResponse,
   type ReadyResponse,
   type RequestsReportResponse,
@@ -487,6 +489,36 @@ export async function getPlatformOrganization(
   return fetchData(
     `/api/v1/platform/organizations/${organizationId}`,
     platformOrganizationResponseSchema,
+  );
+}
+
+export async function getPlatformMembers(
+  organizationId: string,
+): Promise<{ members: PlatformMembershipResponse[] }> {
+  return fetchData(`/api/v1/platform/organizations/${organizationId}/members`, z.object({
+    members: z.array(platformMembershipResponseSchema),
+  }));
+}
+
+export async function deactivatePlatformMembership(
+  organizationId: string,
+  membershipId: string,
+): Promise<{ membership: PlatformMembershipResponse }> {
+  return mutateData(
+    `/api/v1/platform/organizations/${organizationId}/members/${membershipId}/deactivate`,
+    z.object({ membership: platformMembershipResponseSchema }),
+    { method: 'POST' },
+  );
+}
+
+export async function reactivatePlatformMembership(
+  organizationId: string,
+  membershipId: string,
+): Promise<{ membership: PlatformMembershipResponse }> {
+  return mutateData(
+    `/api/v1/platform/organizations/${organizationId}/members/${membershipId}/reactivate`,
+    z.object({ membership: platformMembershipResponseSchema }),
+    { method: 'POST' },
   );
 }
 

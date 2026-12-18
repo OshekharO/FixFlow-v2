@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarClock, CircleAlert, Plus, ShieldAlert, Zap } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -6,8 +6,12 @@ import {
   PERMISSIONS,
   generateOccurrenceResponseSchema,
   maintenanceCategoryListResponseSchema,
+  maintenanceCategoryResponseSchema,
+  prioritySchema,
   slaPolicyListResponseSchema,
+  slaPolicyResponseSchema,
   type MaintenanceCategoryResponse,
+  type Priority,
   pmCadenceSchema,
   preventiveMaintenanceListResponseSchema,
   type PMCadence,
@@ -18,6 +22,13 @@ import { EmptyState } from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { Input, selectClassName } from '@/components/ui/input';
 import { fetchData, mutateData } from '@/lib/api';
 import { ROUTES, preventiveMaintenanceNewPath } from '@/lib/routes';
@@ -238,17 +249,33 @@ export default function PreventiveMaintenancePage() {
           onErrorClear={() => setErrorMessage(null)}
         />
       ) : activeTab === 'categories' ? (
-        <CategoryList
-          data={categoryData}
-          isPending={categoriesQuery.isPending}
-          isError={categoriesQuery.isError}
-        />
+        <div className="flex min-w-0 flex-col gap-4">
+          <CategoryCreateForm
+            organizationId={currentOrgId}
+            onCreated={() => void categoriesQuery.refetch()}
+          />
+          <CategoryList
+            data={categoryData}
+            isPending={categoriesQuery.isPending}
+            isError={categoriesQuery.isError}
+          />
+        </div>
       ) : (
-        <SlaPolicyList
-          data={slaData}
-          isPending={slaPoliciesQuery.isPending}
-          isError={slaPoliciesQuery.isError}
-        />
+        <div className="flex min-w-0 flex-col gap-4">
+          <SlaPolicyCreateForm
+            organizationId={currentOrgId}
+            categories={(categoryData?.items ?? []).map((category) => ({
+              id: category.id,
+              name: category.name,
+            }))}
+            onCreated={() => void slaPoliciesQuery.refetch()}
+          />
+          <SlaPolicyList
+            data={slaData}
+            isPending={slaPoliciesQuery.isPending}
+            isError={slaPoliciesQuery.isError}
+          />
+        </div>
       )}
     </div>
   );
@@ -464,7 +491,7 @@ function ScheduleList({
             <p className="text-sm text-text-secondary" aria-live="polite">
               Showing {showingFrom} to {showingTo} of {data.total}
             </p>
-            <div className="flex gap-2">
+<div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 variant="secondary"
@@ -486,6 +513,278 @@ function ScheduleList({
         </>
       )}
     </>
+  );
+}
+
+function CategoryCreateForm({
+  organizationId,
+  onCreated,
+}: {
+  organizationId: string;
+  onCreated: () => void;
+}) {
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [defaultPriority, setDefaultPriority] = useState<Priority | ''>('medium');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await mutateData(
+        '/api/v1/preventive-maintenance/categories',
+        maintenanceCategoryResponseSchema,
+        {
+          method: 'POST',
+          body: {
+            name,
+            description: description || null,
+            defaultPriority: defaultPriority || null,
+            slaPolicyId: null,
+          },
+          organizationId,
+        },
+      );
+      setName('');
+      setDescription('');
+      setDefaultPriority('medium');
+      onCreated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create category. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Add category</CardTitle>
+        <CardDescription>Create a maintenance category for schedules.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2" onSubmit={submit}>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <label htmlFor="new-category-name" className="text-sm font-medium">
+              Name <span className="text-destructive">*</span>
+            </label>
+            <Input
+              id="new-category-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              required
+              disabled={busy}
+            />
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <label htmlFor="new-category-priority" className="text-sm font-medium">
+              Default priority
+            </label>
+            <select
+              id="new-category-priority"
+              className={selectClassName}
+              value={defaultPriority}
+              onChange={(event) =>
+                setDefaultPriority(event.target.value as Priority | '')
+              }
+              disabled={busy}
+            >
+              {prioritySchema.options.map((priority) => (
+                <option key={priority} value={priority}>
+                  {priority}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2">
+            <label htmlFor="new-category-description" className="text-sm font-medium">
+              Description
+            </label>
+            <Input
+              id="new-category-description"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              disabled={busy}
+            />
+          </div>
+          {error ? (
+            <p className="text-sm text-destructive sm:col-span-2">{error}</p>
+          ) : null}
+          <div className="sm:col-span-2">
+            <Button type="submit" disabled={busy || !name.trim()}>
+              {busy ? 'Adding...' : 'Add category'}
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+function SlaPolicyCreateForm({
+  organizationId,
+  categories,
+  onCreated,
+}: {
+  organizationId: string;
+  categories: { id: string; name: string }[];
+  onCreated: () => void;
+}) {
+  const [name, setName] = useState('');
+  const [categoryId, setCategoryId] = useState('');
+  const [priority, setPriority] = useState<Priority | ''>('medium');
+  const [responseHours, setResponseHours] = useState('');
+  const [resolutionHours, setResolutionHours] = useState('');
+  const [escalationHours, setEscalationHours] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await mutateData(
+        '/api/v1/preventive-maintenance/sla-policies',
+        slaPolicyResponseSchema,
+        {
+          method: 'POST',
+          body: {
+            name,
+            categoryId: categoryId || null,
+            priority: priority || null,
+            responseHours: responseHours ? Number(responseHours) : null,
+            resolutionHours: resolutionHours ? Number(resolutionHours) : null,
+            escalationHours: escalationHours ? Number(escalationHours) : null,
+          },
+          organizationId,
+        },
+      );
+      setName('');
+      setCategoryId('');
+      setPriority('medium');
+      setResponseHours('');
+      setResolutionHours('');
+      setEscalationHours('');
+      onCreated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create SLA policy. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Add SLA policy</CardTitle>
+        <CardDescription>Create response, resolution, and escalation targets.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2" onSubmit={submit}>
+          <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2">
+            <label htmlFor="new-sla-name" className="text-sm font-medium">
+              Name <span className="text-destructive">*</span>
+            </label>
+            <Input
+              id="new-sla-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              required
+              disabled={busy}
+            />
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <label htmlFor="new-sla-category" className="text-sm font-medium">
+              Category
+            </label>
+            <select
+              id="new-sla-category"
+              className={selectClassName}
+              value={categoryId}
+              onChange={(event) => setCategoryId(event.target.value)}
+              disabled={busy}
+            >
+              <option value="">No category</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <label htmlFor="new-sla-priority" className="text-sm font-medium">
+              Priority
+            </label>
+            <select
+              id="new-sla-priority"
+              className={selectClassName}
+              value={priority}
+              onChange={(event) => setPriority(event.target.value as Priority | '')}
+              disabled={busy}
+            >
+              <option value="">None</option>
+              {prioritySchema.options.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <label htmlFor="new-sla-response" className="text-sm font-medium">
+              Response hours
+            </label>
+            <Input
+              id="new-sla-response"
+              type="number"
+              min="0"
+              value={responseHours}
+              onChange={(event) => setResponseHours(event.target.value)}
+              disabled={busy}
+            />
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <label htmlFor="new-sla-resolution" className="text-sm font-medium">
+              Resolution hours
+            </label>
+            <Input
+              id="new-sla-resolution"
+              type="number"
+              min="0"
+              value={resolutionHours}
+              onChange={(event) => setResolutionHours(event.target.value)}
+              disabled={busy}
+            />
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <label htmlFor="new-sla-escalation" className="text-sm font-medium">
+              Escalation hours
+            </label>
+            <Input
+              id="new-sla-escalation"
+              type="number"
+              min="0"
+              value={escalationHours}
+              onChange={(event) => setEscalationHours(event.target.value)}
+              disabled={busy}
+            />
+          </div>
+          {error ? (
+            <p className="text-sm text-destructive sm:col-span-2">{error}</p>
+          ) : null}
+          <div className="sm:col-span-2">
+            <Button type="submit" disabled={busy || !name.trim()}>
+              {busy ? 'Adding...' : 'Add SLA policy'}
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
   );
 }
 
