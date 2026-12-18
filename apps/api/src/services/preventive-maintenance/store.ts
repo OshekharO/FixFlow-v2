@@ -256,6 +256,38 @@ function nullableNumber(value: unknown): number | null {
   return value === null || value === undefined ? null : Number(value);
 }
 
+function categoryViewFromRow(row: Record<string, unknown>): MaintenanceCategoryView {
+  return {
+    id: String(row.id),
+    organizationId: String(row.organization_id),
+    name: String(row.name),
+    description: nullableString(row.description),
+    defaultPriority: nullableString(row.default_priority),
+    slaPolicyId: nullableString(row.sla_policy_id),
+    isActive: Boolean(row.is_active),
+    sortOrder: Number(row.sort_order),
+    createdAt: toDate(row.created_at) ?? new Date(),
+    updatedAt: toDate(row.updated_at) ?? new Date(),
+  };
+}
+
+function slaPolicyViewFromRow(row: Record<string, unknown>): SlaPolicyView {
+  return {
+    id: String(row.id),
+    organizationId: String(row.organization_id),
+    name: String(row.name),
+    priority: nullableString(row.priority),
+    categoryId: nullableString(row.category_id),
+    categoryName: null,
+    responseHours: nullableNumber(row.response_hours),
+    resolutionHours: nullableNumber(row.resolution_hours),
+    escalationHours: nullableNumber(row.escalation_hours),
+    isActive: Boolean(row.is_active),
+    createdAt: toDate(row.created_at) ?? new Date(),
+    updatedAt: toDate(row.updated_at) ?? new Date(),
+  };
+}
+
 export function createDrizzlePreventiveMaintenanceStore(db: FixFlowDb): PreventiveMaintenanceStore {
   async function scheduleExists(organizationId: string, scheduleId: string): Promise<boolean> {
     const [row] = await db
@@ -755,18 +787,7 @@ export function createDrizzlePreventiveMaintenanceStore(db: FixFlowDb): Preventi
       if (!first) throw new Error('create_maintenance_category_failed');
       return {
         result: 'updated',
-        schedule: {
-          id: String(first.id),
-          organizationId: String(first.organizationId),
-          name: String(first.name),
-          description: nullableString(first.description),
-          defaultPriority: nullableString(first.defaultPriority),
-          slaPolicyId: nullableString(first.slaPolicyId),
-          isActive: Boolean(first.isActive),
-          sortOrder: Number(first.sortOrder),
-          createdAt: toDate(first.createdAt) ?? new Date(),
-          updatedAt: toDate(first.updatedAt) ?? new Date(),
-        },
+        schedule: categoryViewFromRow(first),
       };
     },
 
@@ -811,18 +832,7 @@ export function createDrizzlePreventiveMaintenanceStore(db: FixFlowDb): Preventi
       }
       return {
         result: 'updated',
-        schedule: {
-          id: String(first.id),
-          organizationId: String(first.organizationId),
-          name: String(first.name),
-          description: nullableString(first.description),
-          defaultPriority: nullableString(first.defaultPriority),
-          slaPolicyId: nullableString(first.slaPolicyId),
-          isActive: Boolean(first.isActive),
-          sortOrder: Number(first.sortOrder),
-          createdAt: toDate(first.createdAt) ?? new Date(),
-          updatedAt: toDate(first.updatedAt) ?? new Date(),
-        },
+        schedule: categoryViewFromRow(first),
       };
     },
 
@@ -867,18 +877,7 @@ export function createDrizzlePreventiveMaintenanceStore(db: FixFlowDb): Preventi
       if (!first) return { result: 'not_found' };
       return {
         result: 'updated',
-        schedule: {
-          id: String(first.id),
-          organizationId: String(first.organizationId),
-          name: String(first.name),
-          description: nullableString(first.description),
-          defaultPriority: nullableString(first.defaultPriority),
-          slaPolicyId: nullableString(first.slaPolicyId),
-          isActive: Boolean(first.isActive),
-          sortOrder: Number(first.sortOrder),
-          createdAt: toDate(first.createdAt) ?? new Date(),
-          updatedAt: toDate(first.updatedAt) ?? new Date(),
-        },
+        schedule: categoryViewFromRow(first),
       };
     },
     // ---------- SLA policies ----------
@@ -966,20 +965,7 @@ export function createDrizzlePreventiveMaintenanceStore(db: FixFlowDb): Preventi
       if (!first) throw new Error('create_sla_policy_failed');
       return {
         result: 'updated',
-        schedule: {
-          id: String(first.id),
-          organizationId: String(first.organizationId),
-          name: String(first.name),
-          priority: nullableString(first.priority),
-          categoryId: nullableString(first.categoryId),
-          categoryName: null,
-          responseHours: first.responseHours ? Number(first.responseHours) : null,
-          resolutionHours: first.resolutionHours ? Number(first.resolutionHours) : null,
-          escalationHours: first.escalationHours ? Number(first.escalationHours) : null,
-          isActive: Boolean(first.isActive),
-          createdAt: toDate(first.createdAt) ?? new Date(),
-          updatedAt: toDate(first.updatedAt) ?? new Date(),
-        },
+        schedule: slaPolicyViewFromRow(first),
       };
     },
 
@@ -1024,20 +1010,7 @@ export function createDrizzlePreventiveMaintenanceStore(db: FixFlowDb): Preventi
       }
       return {
         result: 'updated',
-        schedule: {
-          id: String(first.id),
-          organizationId: String(first.organizationId),
-          name: String(first.name),
-          priority: nullableString(first.priority),
-          categoryId: nullableString(first.categoryId),
-          categoryName: null,
-          responseHours: first.responseHours ? Number(first.responseHours) : null,
-          resolutionHours: first.resolutionHours ? Number(first.resolutionHours) : null,
-          escalationHours: first.escalationHours ? Number(first.escalationHours) : null,
-          isActive: Boolean(first.isActive),
-          createdAt: toDate(first.createdAt) ?? new Date(),
-          updatedAt: toDate(first.updatedAt) ?? new Date(),
-        },
+        schedule: slaPolicyViewFromRow(first),
       };
     },
 
@@ -1077,20 +1050,7 @@ export function createDrizzlePreventiveMaintenanceStore(db: FixFlowDb): Preventi
       if (!first) return { result: 'not_found' };
       return {
         result: 'updated',
-        schedule: {
-          id: String(first.id),
-          organizationId: String(first.organizationId),
-          name: String(first.name),
-          priority: nullableString(first.priority),
-          categoryId: nullableString(first.categoryId),
-          categoryName: null,
-          responseHours: first.responseHours ? Number(first.responseHours) : null,
-          resolutionHours: first.resolutionHours ? Number(first.resolutionHours) : null,
-          escalationHours: first.escalationHours ? Number(first.escalationHours) : null,
-          isActive: Boolean(first.isActive),
-          createdAt: toDate(first.createdAt) ?? new Date(),
-          updatedAt: toDate(first.updatedAt) ?? new Date(),
-        },
+        schedule: slaPolicyViewFromRow(first),
       };
     },
   };
