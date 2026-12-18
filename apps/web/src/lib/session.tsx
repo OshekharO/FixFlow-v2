@@ -4,6 +4,7 @@ import {
   switchOrganizationRequestSchema,
   switchOrganizationResponseSchema,
   tenantOrganizationResponseSchema,
+  PLATFORM_ADMIN_PERMISSIONS,
   type CurrentUserResponse,
   type TenantOrganizationResponse,
 } from '@fixflow/shared';
@@ -122,9 +123,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, [queryClient]);
 
+  // A super admin holds platform oversight permissions even without an
+  // organization membership (and in addition to any tenant grants), so
+  // platform sections stay reachable while tenant pages remain gated.
+  const permissions = useMemo<readonly string[]>(() => {
+    const effective = new Set<string>(tenantQuery.data?.permissions ?? []);
+    if (me?.user.platformRole === 'super_admin') {
+      for (const permission of PLATFORM_ADMIN_PERMISSIONS) effective.add(permission);
+    }
+    return [...effective];
+  }, [me?.user.platformRole, tenantQuery.data?.permissions]);
+
   const value = useMemo<SessionContextValue>(() => {
     const tenant = tenantQuery.data ?? null;
-    const permissions = tenant?.permissions ?? [];
     const status: SessionStatus = meQuery.isPending
       ? 'loading'
       : meQuery.isError
@@ -156,6 +167,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     organizations,
     currentOrg,
     currentOrgId,
+    permissions,
     tenantQuery.data,
     tenantQuery.isPending,
     switchOrganization,

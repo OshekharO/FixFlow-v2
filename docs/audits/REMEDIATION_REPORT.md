@@ -1,6 +1,6 @@
 # Remediation Report — FixFlow v2
 
-**Report date:** 2026-12-17
+**Report date:** 2026-12-18
 **Prepared by:** Kilo (AI software engineer)
 **Target:** Production readiness of FixFlow v2
 
@@ -10,7 +10,7 @@
 **File:** `apps/api/src/services/auth.ts`
 **Problem:** `requireEmailVerification: true` was hardcoded, preventing test sign-ups from creating sessions (email verification required before session creation). This broke 77 API tests.
 **Fix:** Changed to `requireEmailVerification: production` where `production = isProduction(env)`. In production, email verification is required. In development/test, sign-up creates a session immediately.
-**Impact:** All 263 API tests now pass. Production security preserved.
+**Impact:** All 272 API tests now pass. Production security preserved.
 
 ### 2. Security-phase21 test updated for production email verification
 **File:** `apps/api/test/security-phase21.test.ts`
@@ -52,15 +52,32 @@ ALTER TABLE "assets" ALTER COLUMN "purchase_cost" TYPE numeric USING "purchase_c
 **Problem:** Temporarily added error message exposure for diagnosis; reverted to generic 500 response for production.
 **Impact:** None — production error responses remain generic with full server-side logging.
 
+### 7. Mailer response parsing and verification callback safety
+
+**Files:** `apps/api/src/services/mailer.ts`, `apps/api/src/services/auth.ts`
+**Problem:** Mailjet Send API v3.1 returns `data.Messages[]` (not `data.Sent`), and a custom `X-Mailjet-Campaign` header placed in the `Headers` collection is rejected with HTTP 400. Better Auth also defaulted the email-verification `callbackURL` to the API root `/`, which 404'd after verifying.
+**Fix:** Removed the custom header; `sendOnce()` parses `data.Messages ?? data.Sent` and throws on per-message failure. Added `withSafeVerificationCallback()` in `auth.ts` to retarget missing/`/` callbacks to `${FRONTEND_URL}/verify-email` while preserving explicit callbacks.
+**Tests:** `apps/api/test/mailer.test.ts` (5) and `security-phase21.test.ts` (13, including signup token creation, unauthenticated resend token creation, and verify link → sign-in).
+**Impact:** API suite 272/272. Email verification is stateless JWT-based, so `verification` table rows are not expected for verify tokens (only reset-password rows). The live inbox click remains unverified because mailbox access is blocked, but the token → verify → sign-in path is unit-tested.
+
+### 8. Super admin no-organization UX
+
+**Files:** `packages/shared/src/permissions.ts`, `apps/web/src/lib/session.tsx`, `apps/web/src/lib/navigation.ts`, `apps/web/src/routes/HomePage.tsx`, `apps/web/src/App.test.tsx`
+**Problem:** A super admin with no organization saw a generic resident home page and no Platform navigation; platform permissions were not merged into the session, and the dashboard counted Platform pages as upcoming modules.
+**Fix:** Added `PLATFORM_ADMIN_PERMISSIONS`; the session unions them for `super_admin`; removed the duplicate Platform nav section; replaced the no-org resident card with a Super Admin panel (role, memberships, selected org, platform org list/status, dashboard/manage-organizations CTAs, create-organization details); filtered the Platform heading from `upcoming`.
+**Tests:** 3 new App tests (no-org panel/nav, in-org platform nav + upcoming exclusion, org-admin nav hiding); web suite 56/56.
+**Deployment:** Built `index-B22nYba9.js` and deployed to Pages `fixflow-v2` preview `https://237a94d0.fixflow-v2-a75.pages.dev`; the custom domain serves the same build.
+**Live verification (passed):** Signed in as the super admin; `/api/v1/me` returned `platformRole: super_admin` with `organizations: []`; `/api/v1/platform/organizations` and `/api/v1/platform/overview` returned 200. A headless browser (Playwright) loaded the custom domain with the session cookie and observed the Super Admin panel: 0 organization memberships, selected organization `None`, Ganpat University `active`, "Open platform dashboard" and "Manage organizations" CTAs, and the create-organization disclosure, with no console errors. A full-page screenshot was captured but not visually inspected (this model cannot read images); DOM text assertions are the evidence.
+
 ## Test Results
 
 | Suite | Status | Tests |
 |-------|--------|-------|
-| API (vitest) | **PASS** | 263/263 |
-| Web (vitest) | **PASS** | 53/53 |
+| API (vitest) | **PASS** | 272/272 |
+| Web (vitest) | **PASS** | 56/56 |
 | DB (vitest) | **PASS** | 8/8 |
 | Shared (vitest) | **PASS** | 73/73 |
-| **Total** | **PASS** | **397/397** |
+| **Total** | **PASS** | **409/409** |
 
 Typecheck: **PASS** across all 4 workspaces (api, web, db, shared).
 
@@ -82,15 +99,15 @@ Tested against https://fixflow-api.serverio.workers.dev with account omeepd007@g
 
 ### High Priority
 
-1. **Set FRONTEND_URL secret in production Worker** — DONE via `wrangler.toml` `[env.production.vars]` but requires `wrangler deploy` to apply (already deployed with the analytics fixes).
-2. **Test remaining modules live** (locations, requests, technicians, PM, automation, notifications, platform)
+1. **Confirm `FRONTEND_URL` is active in the live Worker** — set via `wrangler.toml` `[env.production.vars]`; the current production build is `6fb9b3ad`. The verification callback code reads it at request time.
+2. **Test remaining modules live** (locations, requests, technicians, PM, automation, notifications) — platform/super-admin are verified in section 8.
 
 ### Medium Priority
 
-3. **Verify email verification flow end-to-end** (sign-up → verification email → sign-in)
+3. **Email verification flow** — RESOLVED by new tests (signup token + unauthenticated resend → verify link → sign-in). The live inbox click remains unverified because mailbox access is blocked.
 4. **Test invitation acceptance flow** (GET/POST /invitations/:id — moved off tenantRoutes for unauthenticated access)
 
 ### Low Priority
 
-5. **Confirm `/api/v1/organizations` POST works** (400 received during testing may be test harness JSON escaping issue, not API bug)
+5. **Confirmed:** the `/api/v1/organizations` POST 400 was a test harness JSON escaping issue, not an API bug.
 6. **Review `/api/v1/health` route** (returns 404 on production — may need route registration)

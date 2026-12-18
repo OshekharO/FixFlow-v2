@@ -19,7 +19,7 @@ import { ApiStatusCard, DatabaseStatusCard, StorageStatusCard } from '@/componen
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { fetchData } from '@/lib/api';
+import { fetchData, getPlatformOrganizations } from '@/lib/api';
 import { NAV_SECTIONS, roleLabel } from '@/lib/navigation';
 import { ROUTES } from '@/lib/routes';
 import { useSession } from '@/lib/session';
@@ -184,10 +184,25 @@ export default function HomePage() {
   });
 
   const hasNoOrganization = organizations.length === 0;
+  const platformOrgsQuery = useQuery({
+    queryKey: ['platform-organizations-overview'],
+    queryFn: () => getPlatformOrganizations().then((res) => res.organizations),
+    enabled: isSuperAdmin && hasNoOrganization,
+  });
+  const platformOrgs = platformOrgsQuery.data ?? [];
   const overview = overviewQuery.data ?? null;
-  const upcoming = NAV_SECTIONS.flatMap((section) => section.items).filter(
-    (item) => item.phase && item.anyOf.some((perm) => hasPermission(perm)),
-  );
+  const upcoming = NAV_SECTIONS.flatMap((section) =>
+    section.items.map((item) => ({ section, item })),
+  )
+    .filter(
+      ({ section, item }) =>
+        // Platform pages are live, so they are navigation targets rather
+        // than roadmap entries.
+        section.heading !== 'Platform' &&
+        Boolean(item.phase) &&
+        item.anyOf.some((perm) => hasPermission(perm)),
+    )
+    .map(({ item }) => item);
   const canManageOrganization =
     hasPermission(PERMISSIONS.organizationSettingsManage) ||
     hasPermission(PERMISSIONS.organizationMembersRead);
@@ -207,23 +222,110 @@ export default function HomePage() {
       </PageHeader>
 
       {hasNoOrganization ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              {isSuperAdmin
-                ? 'Platform workspace — no organization selected'
-                : 'Create your organization'}
-            </CardTitle>
-            <CardDescription>
-              {isSuperAdmin
-                ? 'You are signed in as a platform Super Admin, not as a member of an organization. Create an organization to bootstrap one as its admin, or use the organization switcher once you administer one. Platform-wide tenant data is never aggregated here.'
-                : 'You are not a member of any organization yet. Create one to start — you become its organization admin. Or open the Organization page for the same form.'}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="max-w-md">
-            <CreateOrganizationForm />
-          </CardContent>
-        </Card>
+        isSuperAdmin ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>Super Admin — platform workspace</CardTitle>
+              <CardDescription>
+                You are signed in as a platform Super Admin but are not a member of any
+                organization. Platform oversight is separate from tenant data: the platform
+                dashboard aggregates every organization, while organization data is only visible
+                after selecting one.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              <dl className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="rounded-lg border border-border p-4">
+                  <dt className="text-xs font-medium uppercase tracking-wide text-text-muted">
+                    Role
+                  </dt>
+                  <dd className="mt-1 text-sm font-semibold">Super Admin</dd>
+                </div>
+                <div className="rounded-lg border border-border p-4">
+                  <dt className="text-xs font-medium uppercase tracking-wide text-text-muted">
+                    Organization memberships
+                  </dt>
+                  <dd className="mt-1 text-sm font-semibold">{organizations.length}</dd>
+                </div>
+                <div className="rounded-lg border border-border p-4">
+                  <dt className="text-xs font-medium uppercase tracking-wide text-text-muted">
+                    Selected organization
+                  </dt>
+                  <dd className="mt-1 text-sm font-semibold">None</dd>
+                </div>
+              </dl>
+
+              {platformOrgsQuery.isPending ? (
+                <p className="text-sm text-text-muted" role="status">
+                  Loading organizations…
+                </p>
+              ) : platformOrgsQuery.isError ? (
+                <p className="text-sm text-text-secondary">
+                  Could not load platform organizations. Refresh to try again.
+                </p>
+              ) : (
+                <ul className="flex flex-col divide-y divide-border border-y border-border">
+                  {platformOrgs.length === 0 ? (
+                    <li className="py-3 text-sm text-text-secondary">
+                      No organizations exist yet.
+                    </li>
+                  ) : (
+                    platformOrgs.slice(0, 5).map((org) => (
+                      <li
+                        key={org.id}
+                        className="flex min-w-0 items-center justify-between gap-3 py-2.5"
+                      >
+                        <span className="min-w-0 truncate text-sm font-medium">{org.name}</span>
+                        <Badge
+                          tone={
+                            org.status === 'active'
+                              ? 'success'
+                              : org.status === 'suspended'
+                                ? 'warning'
+                                : 'neutral'
+                          }
+                        >
+                          {org.status}
+                        </Badge>
+                      </li>
+                    ))
+                  )}
+                </ul>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                <Link to={ROUTES.superAdmin}>
+                  <Button>Open platform dashboard</Button>
+                </Link>
+                <Link to={ROUTES.superAdminOrganizations}>
+                  <Button variant="secondary">Manage organizations</Button>
+                </Link>
+              </div>
+
+              <details className="rounded-lg border border-border p-4">
+                <summary className="cursor-pointer text-sm font-medium">
+                  Create an organization
+                </summary>
+                <div className="mt-3">
+                  <CreateOrganizationForm />
+                </div>
+              </details>
+            </CardContent>
+          </Card>
+        ) : (
+          <Card>
+            <CardHeader>
+              <CardTitle>Create your organization</CardTitle>
+              <CardDescription>
+                You are not a member of any organization yet. Create one to start — you become
+                its organization admin. Or open the Organization page for the same form.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="max-w-md">
+              <CreateOrganizationForm />
+            </CardContent>
+          </Card>
+        )
       ) : overviewQuery.isPending ? (
         <DashboardSkeleton />
       ) : overviewQuery.isError || !overview ? (

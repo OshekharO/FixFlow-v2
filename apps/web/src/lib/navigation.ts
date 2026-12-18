@@ -125,32 +125,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     ],
   },
   {
-    heading: 'Platform',
-    items: [
-      {
-        label: 'Admin Dashboard',
-        to: ROUTES.superAdmin,
-        icon: Shield,
-        anyOf: [PERMISSIONS.platformOrganizationsManage],
-        phase: 'Phase 9',
-      },
-      {
-        label: 'Organizations',
-        to: ROUTES.superAdminOrganizations,
-        icon: Building2,
-        anyOf: [PERMISSIONS.platformOrganizationsManage],
-        phase: 'Phase 9',
-      },
-      {
-        label: 'Audit Logs',
-        to: ROUTES.superAdminAuditLogs,
-        icon: ShieldAlert,
-        anyOf: [PERMISSIONS.platformAuditView],
-        phase: 'Phase 9',
-      },
-    ],
-  },
-  {
     heading: 'Organization Settings',
     items: [
       {

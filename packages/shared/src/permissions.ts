@@ -237,6 +237,18 @@ export const SUPER_ADMIN_ORG_PERMISSIONS: readonly PermissionKey[] = [
   PERMISSIONS.analyticsView,
 ];
 
+/**
+ * Platform capabilities a super_admin holds for oversight regardless of
+ * organization membership (ADR-0014). These unlock the platform sections in
+ * navigation and platform pages; they never grant tenant operations.
+ */
+export const PLATFORM_ADMIN_PERMISSIONS: readonly PermissionKey[] = [
+  PERMISSIONS.platformOrganizationsManage,
+  PERMISSIONS.platformConfigManage,
+  PERMISSIONS.platformAnalyticsView,
+  PERMISSIONS.platformAuditView,
+];
+
 /** True when every permission of `targetRole` is within `actorPermissions`. */
 export function canGrantRole(
   actorPermissions: ReadonlySet<PermissionKey> | readonly PermissionKey[],

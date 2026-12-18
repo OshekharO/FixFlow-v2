@@ -294,6 +294,52 @@ describe('Phase 2.1 security verification', () => {
     expect(new URL(mail!.url).searchParams.get('callbackURL')).toBe(`${ORIGIN}/verify-email`);
   });
 
+  it('creates a verification token on signup and can verify it', async () => {
+    const f = await makeFixture({
+      env: { APP_ENV: 'production', FRONTEND_URL: 'https://fixflow.example.com' },
+    });
+    await f.signUp('Verifier', 'verify-token@example.com');
+    const mail = f.mailer.messages.find((m) => m.kind === 'verification');
+    expect(mail).toBeDefined();
+    const verifyUrl = new URL(mail!.url);
+    const verifyRes = await f.req(`${verifyUrl.pathname}${verifyUrl.search}`, {
+      headers: { Origin: ORIGIN },
+    });
+    expect([200, 302, 303]).toContain(verifyRes.status);
+    const signIn = await f.req('/api/v1/auth/sign-in/email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
+      body: JSON.stringify({ email: 'verify-token@example.com', password: 'correct-horse-10' }),
+    });
+    expect(signIn.status).toBe(200);
+  });
+
+  it('creates a verification token on unauthenticated resend', async () => {
+    const f = await makeFixture();
+    await f.signUp('Resender', 'resend-anon@example.com');
+    const send = await f.req('/api/v1/auth/send-verification-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
+      body: JSON.stringify({ email: 'resend-anon@example.com', callbackURL: `${ORIGIN}/verify-email` }),
+    });
+    expect(send.status).toBe(200);
+    const mail = f.mailer.messages.find(
+      (m) => m.kind === 'verification' && m.to === 'resend-anon@example.com',
+    );
+    expect(mail).toBeDefined();
+    const verifyUrl = new URL(mail!.url);
+    const verifyRes = await f.req(`${verifyUrl.pathname}${verifyUrl.search}`, {
+      headers: { Origin: ORIGIN },
+    });
+    expect([200, 302, 303]).toContain(verifyRes.status);
+    const signIn = await f.req('/api/v1/auth/sign-in/email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
+      body: JSON.stringify({ email: 'resend-anon@example.com', password: 'correct-horse-10' }),
+    });
+    expect(signIn.status).toBe(200);
+  });
+
   it('isolates member records and audit logs across organizations', async () => {
     const a = await f.signUp('A', 'a@example.com');
     const { orgId: orgA } = await createOrg(f, a.cookie, 'Org A');

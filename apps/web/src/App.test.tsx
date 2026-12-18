@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +17,20 @@ const ORG2_ID = '44444444-4444-4444-8444-444444444444';
 const MEMBERSHIP_ID = '33333333-3333-4333-8333-333333333333';
 const MEMBERSHIP2_ID = '55555555-5555-4555-8555-555555555555';
 const AUDIT_ID = '66666666-6666-4666-8666-666666666666';
+const PLATFORM_ORG_ID = '79a17c85-d6f6-4ef5-a223-f47b504d8f14';
 const NOW = '2026-01-01T00:00:00.000Z';
+
+const platformOrganizationJson = {
+  id: PLATFORM_ORG_ID,
+  name: 'Ganpat University',
+  slug: 'ganpat-university',
+  status: 'active',
+  membershipCount: 3,
+  createdAt: NOW,
+  updatedAt: NOW,
+  suspendedAt: null,
+  suspensionReason: null,
+};
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -70,17 +83,21 @@ function membershipJson(id: string, organizationId: string, role: string) {
 interface MockOptions {
   authed?: boolean;
   role?: string;
+  platformRole?: string;
   permissions?: string[];
   orgs?: 'single' | 'dual' | 'none';
   dashboardStatus?: number;
+  platformOrganizations?: boolean;
 }
 
 function mockApi({
   authed = true,
   role = 'org_admin',
+  platformRole = 'user',
   permissions,
   orgs = 'single',
   dashboardStatus = 200,
+  platformOrganizations = false,
 }: MockOptions = {}) {
   let signedIn = authed;
   const effectivePermissions =
@@ -117,7 +134,7 @@ function mockApi({
         email: 'alex@example.com',
         name: 'Alex Rivera',
         emailVerified: true,
-        platformRole: 'user',
+        platformRole,
         deactivated: false,
       },
       organizations,
@@ -257,6 +274,25 @@ function mockApi({
           ? jsonResponse(tenantFor(orgHeader))
           : jsonResponse({ error: { code: 'unauthenticated', message: 'Sign in required' } }, 401);
       }
+      if (url.includes('/api/v1/platform/organizations')) {
+        return jsonResponse({
+          data: {
+            organizations: platformOrganizations ? [platformOrganizationJson] : [],
+          },
+        });
+      }
+      if (url.includes('/api/v1/platform/overview')) {
+        return jsonResponse({
+          data: {
+            totalOrganizations: 1,
+            activeOrganizations: 1,
+            suspendedOrganizations: 0,
+            totalUsers: 10,
+            activeMemberships: 3,
+            pendingInvitations: 0,
+          },
+        });
+      }
       if (url.includes('/api/v1/health')) {
         return jsonResponse({
           data: {
@@ -379,6 +415,44 @@ describe('App shell', () => {
     mockApi({ orgs: 'none' });
     renderApp();
     expect(await screen.findByText(/create your organization/i)).toBeInTheDocument();
+  });
+
+  it('gives a super admin with no organization a platform panel and platform navigation', async () => {
+    mockApi({ orgs: 'none', platformRole: 'super_admin', platformOrganizations: true });
+    renderApp();
+    expect(
+      await screen.findByText(/Super Admin — platform workspace/i),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole('link', { name: /open platform dashboard/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /manage organizations/i })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /admin dashboard/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /admin dashboard/i })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: /^organizations(\s+Phase \d+)?$/i })).toBeInTheDocument();
+    expect(await screen.findByText(/Ganpat University/i)).toBeInTheDocument();
+    expect(screen.queryByText(/organization switcher/i)).toBeNull();
+  });
+
+  it('keeps platform navigation for a super admin inside an organization and hides them from upcoming modules', async () => {
+    mockApi({ orgs: 'single', platformRole: 'super_admin' });
+    renderApp();
+    expect(await screen.findByRole('link', { name: /admin dashboard/i })).toBeInTheDocument();
+    expect(await screen.findByText(/persisted membership records/i)).toBeInTheDocument();
+
+    const upcoming = screen.getByRole('region', { name: /upcoming modules/i });
+    expect(within(upcoming).queryByText(/Admin Dashboard/i)).toBeNull();
+    expect(within(upcoming).queryByText(/^Jobs$/i)).toBeNull();
+  });
+
+  it('hides platform navigation for organization admins without platform permissions', async () => {
+    mockApi({ orgs: 'single', platformRole: 'user' });
+    renderApp();
+    // Wait for the tenant context so the permission filter is active (while
+    // tenant data loads, the shell intentionally shows the full nav).
+    expect(await screen.findByText(/persisted membership records/i)).toBeInTheDocument();
+    expect(screen.queryAllByRole('link', { name: /admin dashboard/i })).toHaveLength(0);
+    expect(screen.queryAllByRole('link', { name: /manage organizations/i })).toHaveLength(0);
   });
 
   it('switching organizations replaces dashboard data (no stale tenant data)', async () => {
