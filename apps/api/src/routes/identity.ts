@@ -498,6 +498,7 @@ export function identityRoutes(deps: AppDeps) {
           {
             invitations: invitations.map((inv) => ({
               id: inv.id,
+              organizationId: tenant.organization.id,
               email: inv.email,
               role: inv.role,
               status: inv.status,
@@ -572,6 +573,7 @@ export function identityRoutes(deps: AppDeps) {
           {
             invitation: {
               id: invitation.id,
+              organizationId: tenant.organization.id,
               email: invitation.email,
               role: invitation.role,
               status: invitation.status,
@@ -637,6 +639,7 @@ export function identityRoutes(deps: AppDeps) {
         successBody(
           {
             id: invitation.id,
+            organizationId: invitation.organizationId,
             email: invitation.email,
             role: invitation.role,
             status: invitation.status,
